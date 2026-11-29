@@ -191,12 +191,15 @@ export default function ContentPlannerTab({
 
     const publishMut = useMutation({
         mutationFn: ({ id, privacy }) => socialApi.publishFromDrive(id, privacy),
-        onSuccess: () => {
+        onSuccess: (updated) => {
             setErrorMsg('');
+            setSyncStatus({ type: 'success', text: `Published #${updated?.id || ''} to ${updated?.platform || 'channel'}!` });
             onSaved();
         },
         onError: (err) => {
-            setErrorMsg(err?.response?.data?.message || 'Failed to publish content.');
+            const msg = err?.response?.data?.message || 'Failed to publish content.';
+            setErrorMsg(msg);
+            setSyncStatus({ type: 'error', text: msg });
             onSaved();
         },
     });
