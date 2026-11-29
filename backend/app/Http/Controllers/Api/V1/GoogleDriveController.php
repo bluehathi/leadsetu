@@ -460,9 +460,10 @@ class GoogleDriveController extends Controller
         Gate::authorize('create', SocialContent::class);
 
         $limit = max(1, min(1000, (int) $request->input('limit', 500)));
+        $fullSync = $request->boolean('full');
 
         try {
-            $result = $socialSync->syncInstagramMediaToPlanner($socialAccount, $limit);
+            $result = $socialSync->syncInstagramMediaToPlanner($socialAccount, $limit, $fullSync);
             $this->audit->log('instagram_media_synced_to_planner', $socialAccount, "Synced Instagram media to Content Planner ({$result['linked']} linked, {$result['imported']} imported)");
             $this->notifications->notifyWorkspace(
                 (int) $socialAccount->workspace_id,

@@ -1541,7 +1541,7 @@ class SocialOAuthSyncService
      * Sync existing live Instagram posts/reels into Content Planner, linking matching
      * unlinked items and importing missing media with their real instagram_media_id.
      */
-    public function syncInstagramMediaToPlanner(SocialAccount $account, int $limit = 500): array
+    public function syncInstagramMediaToPlanner(SocialAccount $account, int $limit = 500, bool $fullSync = false): array
     {
         if ($account->platform !== 'instagram') {
             throw new \RuntimeException('Selected account must be a connected Instagram account.');
@@ -1553,6 +1553,20 @@ class SocialOAuthSyncService
 
         $version = config('services.instagram.graph_version', 'v21.0');
         $limit = max(1, min(1000, $limit));
+
+        $existingIds = \App\Models\SocialContent::where('social_account_id', $account->id)
+            ->whereNotNull('instagram_media_id')
+            ->pluck('instagram_media_id')
+            ->flip()
+            ->all();
+
+        // Use fast incremental mode once the account's historical posts are backfilled,
+        // still refreshing metrics on the latest 50 posts.
+        $incremental = ! $fullSync
+            && count($existingIds) > 0
+            && count($existingIds) >= max(0, (int) $account->posts_count - 5);
+        $recentMetricsWindow = 50;
+
         $allPosts = [];
         $after = null;
 
@@ -1584,8 +1598,18 @@ class SocialOAuthSyncService
                 break;
             }
 
+            $hitKnownAfterWindow = false;
             foreach ($batch as $post) {
+                $igId = (string) ($post['id'] ?? '');
+                if ($incremental && count($allPosts) >= $recentMetricsWindow && $igId !== '' && isset($existingIds[$igId])) {
+                    $hitKnownAfterWindow = true;
+                    break;
+                }
                 $allPosts[] = $post;
+            }
+
+            if ($hitKnownAfterWindow) {
+                break;
             }
 
             $after = $resp->json('paging.cursors.after');
