@@ -6,6 +6,7 @@ use App\Models\GoogleDriveConnection;
 use App\Models\SocialContent;
 use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
+use App\Services\NotificationService;
 use App\Support\WorkspaceContext;
 use Illuminate\Console\Command;
 
@@ -15,7 +16,7 @@ class PublishScheduledSocialContentCommand extends Command
 
     protected $description = 'Automatically publish scheduled Content Planner items whose scheduled_at time has arrived';
 
-    public function handle(GoogleDriveService $drive, ActivityLogService $audit): int
+    public function handle(GoogleDriveService $drive, ActivityLogService $audit, NotificationService $notifications): int
     {
         $due = SocialContent::withoutGlobalScopes()
             ->with('account')
@@ -31,15 +32,47 @@ class PublishScheduledSocialContentCommand extends Command
         $failed = 0;
 
         foreach ($due as $content) {
-            WorkspaceContext::run((int) $content->workspace_id, function () use ($content, $drive, $audit, &$published, &$failed) {
+            WorkspaceContext::run((int) $content->workspace_id, function () use ($content, $drive, $audit, $notifications, &$published, &$failed) {
                 try {
                     $updated = $drive->publishContent($content, 'public');
                     $audit->log('social_content_auto_published', $updated, "Auto-published '{$updated->title}' to {$updated->platform}");
+                    $notifications->notifyWorkspace(
+                        (int) $content->workspace_id,
+                        'social_publish',
+                        'post_published',
+                        'success',
+                        'Scheduled post published (' . ucfirst($updated->platform) . ')',
+                        "'{$updated->title}' was automatically published.",
+                        '/social?tab=content',
+                        ['social_content_id' => $updated->id, 'platform' => $updated->platform, 'published_url' => $updated->published_url]
+                    );
+                    if ($updated->first_comment_error) {
+                        $notifications->notifyWorkspace(
+                            (int) $content->workspace_id,
+                            'social_publish',
+                            'first_comment_failed',
+                            'warning',
+                            'First comment failed (' . ucfirst($updated->platform) . ')',
+                            "'{$updated->title}' published, but first comment failed: {$updated->first_comment_error}",
+                            '/social?tab=content',
+                            ['social_content_id' => $updated->id, 'platform' => $updated->platform]
+                        );
+                    }
                     $published++;
                 } catch (\Throwable $e) {
                     $failed++;
                     report($e);
                     $this->warn("Content #{$content->id} failed: {$e->getMessage()}");
+                    $notifications->notifyWorkspace(
+                        (int) $content->workspace_id,
+                        'social_publish',
+                        'post_failed',
+                        'error',
+                        'Scheduled publish failed (' . ucfirst($content->platform) . ')',
+                        "'{$content->title}' failed: {$e->getMessage()}",
+                        '/social?tab=content',
+                        ['social_content_id' => $content->id, 'platform' => $content->platform]
+                    );
                 }
             });
         }

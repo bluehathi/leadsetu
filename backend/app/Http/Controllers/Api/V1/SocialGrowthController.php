@@ -77,6 +77,16 @@ class SocialGrowthController extends Controller
             ['last_checked_at' => now()],
         ));
 
+        app(\App\Services\NotificationService::class)->notifyWorkspace(
+            (int) $request->user()?->workspace_id,
+            'growth_studio',
+            'competitor_added',
+            'info',
+            'Competitor tracking added',
+            "Now tracking {$competitor->name} ({$competitor->platform}).",
+            '/social?tab=competitors'
+        );
+
         return response()->json(['data' => $competitor], 201);
     }
 
@@ -116,6 +126,16 @@ class SocialGrowthController extends Controller
             $account,
             $data['platform'] ?? null,
             $data['niche'] ?? null,
+        );
+
+        app(\App\Services\NotificationService::class)->notifyWorkspace(
+            (int) $request->user()?->workspace_id,
+            'ai_ideas',
+            'ideas_generated',
+            'success',
+            count($ideas) . ' Daily AI Ideas ready',
+            'Fresh content ideas have been generated in Growth Studio.',
+            '/social?tab=ideas'
         );
 
         return response()->json(['data' => $ideas], 201);

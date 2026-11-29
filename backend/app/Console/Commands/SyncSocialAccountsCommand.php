@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\GoogleDriveConnection;
 use App\Models\SocialAccount;
 use App\Services\GoogleDriveService;
+use App\Services\NotificationService;
 use App\Services\SocialOAuthSyncService;
 use Illuminate\Console\Command;
 
@@ -14,7 +15,7 @@ class SyncSocialAccountsCommand extends Command
 
     protected $description = 'Auto-sync all connected YouTube & Instagram accounts and Drive metadata cache across workspaces';
 
-    public function handle(SocialOAuthSyncService $syncService, GoogleDriveService $driveService): int
+    public function handle(SocialOAuthSyncService $syncService, GoogleDriveService $driveService, NotificationService $notifications): int
     {
         $query = SocialAccount::withoutGlobalScopes()
             ->where('status', 'connected');
@@ -34,6 +35,16 @@ class SyncSocialAccountsCommand extends Command
                 $failed++;
                 report($e);
                 $this->warn("Account #{$account->id} ({$account->platform}) failed: {$e->getMessage()}");
+                $notifications->notifyWorkspace(
+                    (int) $account->workspace_id,
+                    'oauth',
+                    'account_sync_failed',
+                    'warning',
+                    ucfirst($account->platform) . ' account sync failed',
+                    "{$account->account_name} ({$account->handle}) needs attention: {$e->getMessage()}",
+                    '/social?tab=accounts',
+                    ['social_account_id' => $account->id, 'platform' => $account->platform]
+                );
             }
         }
 
@@ -46,6 +57,15 @@ class SyncSocialAccountsCommand extends Command
                 } catch (\Throwable $e) {
                     report($e);
                     $this->warn("Drive #{$conn->id} failed: {$e->getMessage()}");
+                    $notifications->notifyWorkspace(
+                        (int) $conn->workspace_id,
+                        'drive',
+                        'drive_sync_failed',
+                        'warning',
+                        'Google Drive sync failed',
+                        "Could not refresh Drive folder cache: {$e->getMessage()}",
+                        '/social?tab=drive'
+                    );
                 }
             }
         }

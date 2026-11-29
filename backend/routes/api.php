@@ -39,6 +39,10 @@ Route::prefix('v1')->group(function () {
 
     // Business endpoints: require a verified email when REQUIRE_VERIFIED_EMAIL is on.
     Route::middleware(['auth:sanctum', 'active.workspace', 'verified.api'])->group(function () {
+        Route::get('notifications', [V1\NotificationController::class, 'index']);
+        Route::post('notifications/read-all', [V1\NotificationController::class, 'markAllRead']);
+        Route::post('notifications/{id}/read', [V1\NotificationController::class, 'markRead']);
+        Route::delete('notifications/{id}', [V1\NotificationController::class, 'destroy']);
         Route::get('workspace', [V1\WorkspaceController::class, 'show']);
         Route::put('workspace', [V1\WorkspaceController::class, 'update']);
         Route::get('mcp/tokens', [V1\McpTokenController::class, 'index']);

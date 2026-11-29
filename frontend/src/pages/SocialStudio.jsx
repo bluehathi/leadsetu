@@ -105,6 +105,13 @@ export default function SocialStudio() {
         next.set('tab', nextTab);
         setSearchParams(next, { replace: true });
     };
+
+    useEffect(() => {
+        const urlTab = searchParams.get('tab');
+        if (urlTab && urlTab !== tab) {
+            setTabState(urlTab);
+        }
+    }, [searchParams]);
     const [connectMenuOpen, setConnectMenuOpen] = useState(false);
     const [brandFilter, setBrandFilter] = useState(() => localStorage.getItem('leadsetu_studio_brand') || '');
     const [brandModalOpen, setBrandModalOpen] = useState(false);

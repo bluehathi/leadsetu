@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { logout, resendVerification } from '../api/auth';
 import { useMe } from '../hooks/useMe';
+import NotificationBell from './NotificationBell';
 
 // Small stroke icons (24x24 paths) keyed by name.
 const ICONS = {
@@ -126,6 +127,7 @@ export default function Layout() {
                         <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">{me?.workspace?.name}</span>
                     </div>
                     <span className="flex items-center gap-3">
+                        <NotificationBell timezone={me?.workspace?.timezone || 'Asia/Kolkata'} />
                         <Link to="/profile" className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-gray-100">
                             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-xs font-semibold text-white">{initials(me?.name)}</span>
                             <span className="hidden font-medium sm:inline">{me?.name}</span>

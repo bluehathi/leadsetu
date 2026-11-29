@@ -173,6 +173,18 @@ class SocialContentController extends Controller implements HasMiddleware
         }
 
         $this->audit->log('social_content_shared', $socialContent, "Shared '{$socialContent->title}' to ".count($created).' channel(s)');
+        app(\App\Services\NotificationService::class)->notifyWorkspace(
+            (int) $workspaceId,
+            'social_publish',
+            count($errors) > 0 ? 'post_share_partial' : 'post_shared',
+            count($errors) > 0 ? 'warning' : 'success',
+            'Cross-posted to ' . count($created) . ' channel(s)',
+            count($errors) > 0
+                ? "Shared '{$socialContent->title}' with " . count($errors) . ' error(s).'
+                : "'{$socialContent->title}' was cloned/shared across " . count($created) . ' channel(s).',
+            '/social?tab=content',
+            ['social_content_id' => $socialContent->id]
+        );
 
         return response()->json([
             'data' => [

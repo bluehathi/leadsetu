@@ -9,6 +9,7 @@ use App\Models\SocialAccount;
 use App\Models\SocialContent;
 use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,6 +21,7 @@ class GoogleDriveController extends Controller
     public function __construct(
         protected GoogleDriveService $drive,
         protected ActivityLogService $audit,
+        protected NotificationService $notifications,
     ) {
     }
 
@@ -364,9 +366,30 @@ class GoogleDriveController extends Controller
                 default => 'youtube_video_published',
             };
             $this->audit->log($action, $updated, "Published {$updated->title} to {$updated->platform}");
+            $this->notifications->notifyWorkspace(
+                (int) $updated->workspace_id,
+                'social_publish',
+                'post_published',
+                'success',
+                'Published to ' . ucfirst($updated->platform),
+                "'{$updated->title}' is now live.",
+                '/social?tab=content',
+                ['social_content_id' => $updated->id, 'platform' => $updated->platform]
+            );
 
             return response()->json(['data' => $updated]);
         } catch (Throwable $e) {
+            $this->notifications->notifyWorkspace(
+                (int) $socialContent->workspace_id,
+                'social_publish',
+                'post_failed',
+                'error',
+                'Publish failed (' . ucfirst($socialContent->platform) . ')',
+                "'{$socialContent->title}' failed: {$e->getMessage()}",
+                '/social?tab=content',
+                ['social_content_id' => $socialContent->id, 'platform' => $socialContent->platform]
+            );
+
             return response()->json(['message' => $e->getMessage()], 422);
         }
     }
@@ -412,6 +435,16 @@ class GoogleDriveController extends Controller
         try {
             $result = $this->drive->syncYouTubeVideosToPlanner($socialAccount, $limit);
             $this->audit->log('youtube_videos_synced_to_planner', $socialAccount, "Synced YouTube videos to Content Planner ({$result['linked']} linked, {$result['imported']} imported)");
+            $this->notifications->notifyWorkspace(
+                (int) $socialAccount->workspace_id,
+                'growth_studio',
+                'youtube_planner_synced',
+                'info',
+                'YouTube synced to Content Planner',
+                "{$socialAccount->account_name}: {$result['imported']} imported, {$result['linked']} linked, {$result['updated']} updated.",
+                '/social?tab=content',
+                ['social_account_id' => $socialAccount->id, 'platform' => 'youtube']
+            );
 
             return response()->json(['data' => $result]);
         } catch (Throwable $e) {
@@ -431,6 +464,16 @@ class GoogleDriveController extends Controller
         try {
             $result = $socialSync->syncInstagramMediaToPlanner($socialAccount, $limit);
             $this->audit->log('instagram_media_synced_to_planner', $socialAccount, "Synced Instagram media to Content Planner ({$result['linked']} linked, {$result['imported']} imported)");
+            $this->notifications->notifyWorkspace(
+                (int) $socialAccount->workspace_id,
+                'growth_studio',
+                'instagram_planner_synced',
+                'info',
+                'Instagram synced to Content Planner',
+                "{$socialAccount->handle}: {$result['imported']} imported, {$result['linked']} linked, {$result['updated']} updated.",
+                '/social?tab=content',
+                ['social_account_id' => $socialAccount->id, 'platform' => 'instagram']
+            );
 
             return response()->json(['data' => $result]);
         } catch (Throwable $e) {
