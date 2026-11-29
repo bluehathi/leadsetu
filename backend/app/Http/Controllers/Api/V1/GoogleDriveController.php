@@ -346,7 +346,18 @@ class GoogleDriveController extends Controller
     {
         try {
             $media = $this->drive->streamFileForSignedProxy($workspaceId, $fileId);
-            return response($media['body'], 200)->header('Content-Type', $media['content_type']);
+            $headers = ['Content-Type' => $media['content_type']];
+            if (! empty($media['content_length'])) {
+                $headers['Content-Length'] = $media['content_length'];
+            }
+
+            return response()->stream(function () use ($media) {
+                $stream = $media['stream'];
+                while (! $stream->eof()) {
+                    echo $stream->read(65536);
+                    flush();
+                }
+            }, 200, $headers);
         } catch (Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 404);
         }

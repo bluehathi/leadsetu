@@ -460,6 +460,7 @@ class GoogleDriveService
         $token = $this->ensureFreshToken($conn);
         $resp = Http::withToken($token)
             ->timeout(300)
+            ->withOptions(['stream' => true])
             ->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
                 'alt' => 'media',
                 'supportsAllDrives' => 'true',
@@ -470,8 +471,9 @@ class GoogleDriveService
         }
 
         return [
-            'body' => $resp->body(),
+            'stream' => $resp->toPsrResponse()->getBody(),
             'content_type' => $resp->header('Content-Type') ?: 'application/octet-stream',
+            'content_length' => $resp->header('Content-Length'),
         ];
     }
 
