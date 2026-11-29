@@ -249,6 +249,18 @@ class McpServerService
                     ],
                 ],
                 [
+                    'name' => 'duplicate_content_plan',
+                    'description' => 'Duplicate an existing Content Planner item into a fresh draft (default status: draft), copying caption, hook, script, tags, hashtags, and Drive media/thumbnail links while clearing schedule, publish IDs, errors, and metrics.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'content_id' => ['type' => 'integer', 'description' => 'Source SocialContent ID to duplicate'],
+                            'title' => ['type' => 'string', 'description' => 'Optional custom title for the duplicated draft (defaults to "<source title> (Copy)")'],
+                        ],
+                        'required' => ['content_id'],
+                    ],
+                ],
+                [
                     'name' => 'create_social_brand',
                     'description' => 'Create a Social Brand grouping YouTube, Instagram, and Facebook channels together.',
                     'inputSchema' => [
@@ -433,6 +445,7 @@ class McpServerService
             'create_content_plan',
             'update_content_plan',
             'delete_content_plan',
+            'duplicate_content_plan',
             'create_social_brand',
             'share_content_to_brand',
             'update_first_comment',
@@ -471,6 +484,7 @@ class McpServerService
             'create_content_plan' => $this->createContentPlan($args),
             'update_content_plan' => $this->updateContentPlan($args),
             'delete_content_plan' => $this->deleteContentPlan($args),
+            'duplicate_content_plan' => $this->duplicateContentPlan($args),
             'create_social_brand' => $this->createSocialBrand($args),
             'share_content_to_brand' => $this->shareContentToBrand($args),
             'update_first_comment' => $this->updateFirstComment($args),
@@ -908,6 +922,57 @@ class McpServerService
         $this->audit->log('social_content_deleted', $content, "MCP deleted social content: {$title}");
 
         return ['deleted' => true, 'id' => $id, 'title' => $title];
+    }
+
+    protected function duplicateContentPlan(array $args): array
+    {
+        $source = SocialContent::findOrFail((int) ($args['content_id'] ?? 0));
+        $customTitle = trim((string) ($args['title'] ?? ''));
+        $copyTitle = $customTitle !== ''
+            ? mb_substr($customTitle, 0, 255)
+            : mb_substr($source->title ?: 'Untitled', 0, 248) . ' (Copy)';
+
+        $data = [
+            'social_account_id' => $source->social_account_id,
+            'platform' => $source->platform,
+            'content_type' => $source->content_type,
+            'title' => $copyTitle,
+            'description' => $source->description,
+            'first_comment' => $source->first_comment,
+            'pin_first_comment' => $source->pin_first_comment,
+            'contains_ai_content' => $source->contains_ai_content,
+            'hook' => $source->hook,
+            'script' => $source->script,
+            'tags' => $source->tags ?? [],
+            'hashtags' => $source->hashtags ?? [],
+            'thumbnail_url' => $source->thumbnail_url,
+            'drive_folder_id' => $source->drive_folder_id,
+            'drive_folder_name' => $source->drive_folder_name,
+            'drive_file_id' => $source->drive_file_id,
+            'drive_file_name' => $source->drive_file_name,
+            'drive_file_url' => $source->drive_file_url,
+            'drive_mime_type' => $source->drive_mime_type,
+            'drive_thumbnail_file_id' => $source->drive_thumbnail_file_id,
+            'target_keyword' => $source->target_keyword,
+            'status' => 'draft',
+            'scheduled_at' => null,
+            'published_at' => null,
+            'youtube_video_id' => null,
+            'instagram_media_id' => null,
+            'published_url' => null,
+            'first_comment_id' => null,
+            'publish_error' => null,
+            'first_comment_error' => null,
+            'views_count' => 0,
+            'likes_count' => 0,
+            'comments_count' => 0,
+        ];
+
+        $scored = $this->growthService->scoreContent($data);
+        $copy = SocialContent::create(array_merge($data, $scored));
+        $this->audit->log('social_content_duplicated', $copy, "MCP duplicated #{$source->id} as #{$copy->id}: {$copy->title}");
+
+        return $copy->load('account:id,platform,account_name,handle')->toArray();
     }
 
     protected function createSocialBrand(array $args): array
