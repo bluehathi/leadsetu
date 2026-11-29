@@ -459,7 +459,7 @@ class GoogleDriveController extends Controller
     ): JsonResponse {
         Gate::authorize('create', SocialContent::class);
 
-        $limit = max(1, min(500, (int) $request->input('limit', 100)));
+        $limit = max(1, min(1000, (int) $request->input('limit', 500)));
 
         try {
             $result = $socialSync->syncInstagramMediaToPlanner($socialAccount, $limit);

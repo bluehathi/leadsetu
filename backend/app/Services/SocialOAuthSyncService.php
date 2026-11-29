@@ -1541,7 +1541,7 @@ class SocialOAuthSyncService
      * Sync existing live Instagram posts/reels into Content Planner, linking matching
      * unlinked items and importing missing media with their real instagram_media_id.
      */
-    public function syncInstagramMediaToPlanner(SocialAccount $account, int $limit = 100): array
+    public function syncInstagramMediaToPlanner(SocialAccount $account, int $limit = 500): array
     {
         if ($account->platform !== 'instagram') {
             throw new \RuntimeException('Selected account must be a connected Instagram account.');
@@ -1552,7 +1552,7 @@ class SocialOAuthSyncService
         }
 
         $version = config('services.instagram.graph_version', 'v21.0');
-        $limit = max(1, min(500, $limit));
+        $limit = max(1, min(1000, $limit));
         $allPosts = [];
         $after = null;
 

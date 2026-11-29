@@ -252,7 +252,7 @@ export default function ContentPlannerTab({
             let linked = 0;
             let updated = 0;
             for (const acc of igAccounts) {
-                const res = await socialApi.syncInstagramToPlanner(acc.id, 100);
+                const res = await socialApi.syncInstagramToPlanner(acc.id, 500);
                 imported += res?.imported || 0;
                 linked += res?.linked || 0;
                 updated += res?.updated || 0;
