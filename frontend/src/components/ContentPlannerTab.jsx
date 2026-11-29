@@ -170,6 +170,20 @@ export default function ContentPlannerTab({
         onSuccess: onSaved,
     });
 
+    const duplicateMut = useMutation({
+        mutationFn: (id) => socialApi.duplicateContent(id),
+        onSuccess: (copy) => {
+            setErrorMsg('');
+            setSyncStatus({ type: 'success', text: `Duplicated as draft #${copy.id}: ${copy.title}` });
+            onSaved();
+        },
+        onError: (err) => {
+            const msg = err?.response?.data?.message || 'Failed to duplicate content.';
+            setErrorMsg(msg);
+            setSyncStatus({ type: 'error', text: msg });
+        },
+    });
+
     const optimizeMut = useMutation({
         mutationFn: socialApi.optimizeContent,
         onSuccess: (res) => setAiSuggestion(res),
@@ -1420,6 +1434,14 @@ export default function ContentPlannerTab({
                                                         ↗ Share
                                                     </button>
                                                 )}
+                                                <button
+                                                    type="button"
+                                                    disabled={duplicateMut.isPending}
+                                                    onClick={() => duplicateMut.mutate(item.id)}
+                                                    className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                                >
+                                                    Duplicate
+                                                </button>
                                                 <button
                                                     onClick={() => startEdit(item)}
                                                     className="rounded-lg border px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"

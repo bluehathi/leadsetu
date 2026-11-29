@@ -82,4 +82,6 @@ export const socialApi = {
         api.post(`/social/accounts/${accountId}/sync-youtube-planner`, { limit }).then((r) => r.data.data),
     syncInstagramToPlanner: (accountId, limit = 100) =>
         api.post(`/social/accounts/${accountId}/sync-instagram-planner`, { limit }).then((r) => r.data.data),
+    duplicateContent: (contentId) =>
+        api.post(`/social/contents/${contentId}/duplicate`).then((r) => r.data.data),
 };

@@ -219,6 +219,56 @@ class SocialContentController extends Controller implements HasMiddleware
         }
     }
 
+    public function duplicate(SocialContent $socialContent): JsonResponse
+    {
+        Gate::authorize('create', SocialContent::class);
+
+        $copyTitle = mb_substr($socialContent->title ?: 'Untitled', 0, 248) . ' (Copy)';
+        $data = [
+            'social_account_id' => $socialContent->social_account_id,
+            'platform' => $socialContent->platform,
+            'content_type' => $socialContent->content_type,
+            'title' => $copyTitle,
+            'description' => $socialContent->description,
+            'first_comment' => $socialContent->first_comment,
+            'pin_first_comment' => $socialContent->pin_first_comment,
+            'contains_ai_content' => $socialContent->contains_ai_content,
+            'hook' => $socialContent->hook,
+            'script' => $socialContent->script,
+            'tags' => $socialContent->tags ?? [],
+            'hashtags' => $socialContent->hashtags ?? [],
+            'thumbnail_url' => $socialContent->thumbnail_url,
+            'drive_folder_id' => $socialContent->drive_folder_id,
+            'drive_folder_name' => $socialContent->drive_folder_name,
+            'drive_file_id' => $socialContent->drive_file_id,
+            'drive_file_name' => $socialContent->drive_file_name,
+            'drive_file_url' => $socialContent->drive_file_url,
+            'drive_mime_type' => $socialContent->drive_mime_type,
+            'drive_thumbnail_file_id' => $socialContent->drive_thumbnail_file_id,
+            'target_keyword' => $socialContent->target_keyword,
+            'status' => 'draft',
+            'scheduled_at' => null,
+            'published_at' => null,
+            'youtube_video_id' => null,
+            'instagram_media_id' => null,
+            'published_url' => null,
+            'first_comment_id' => null,
+            'publish_error' => null,
+            'first_comment_error' => null,
+            'views_count' => 0,
+            'likes_count' => 0,
+            'comments_count' => 0,
+        ];
+
+        $scored = $this->growth->scoreContent($data);
+        $copy = SocialContent::create(array_merge($data, $scored));
+        $this->audit->log('social_content_duplicated', $copy, "Duplicated #{$socialContent->id} as #{$copy->id}: {$copy->title}");
+
+        return response()->json([
+            'data' => $copy->load('account:id,platform,account_name,handle'),
+        ], 201);
+    }
+
     protected function mapContentTypeForPlatform(string $type, string $platform): string
     {
         if ($platform === 'youtube') {
