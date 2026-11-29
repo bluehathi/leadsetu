@@ -123,7 +123,7 @@ class GoogleAuthController extends Controller
                 $user = $registration->register([
                     'name' => $displayName,
                     'email' => $email,
-                    'password' => Str::random(40),
+                    'password' => null,
                 ], true);
             }
 
