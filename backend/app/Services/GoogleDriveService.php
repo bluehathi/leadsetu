@@ -534,13 +534,19 @@ class GoogleDriveService
             throw new RuntimeException($msg);
         }
 
-        // Poll container status until FINISHED (especially required for Reels/video).
-        for ($i = 0; $i < 15; $i++) {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+
+        // Poll container status until FINISHED (large Reels can take 60-120s to process).
+        $lastStatusCode = null;
+        for ($i = 0; $i < 40; $i++) {
             $statusResp = Http::get("https://graph.facebook.com/{$version}/{$creationId}", [
                 'fields' => 'status_code',
                 'access_token' => $account->access_token,
             ]);
             $code = $statusResp->json('status_code');
+            $lastStatusCode = $code;
             if ($code === 'FINISHED') {
                 break;
             }
@@ -550,10 +556,22 @@ class GoogleDriveService
             sleep(3);
         }
 
+        if ($lastStatusCode !== 'FINISHED') {
+            throw new RuntimeException('Instagram is still processing this video (status: ' . ($lastStatusCode ?: 'IN_PROGRESS') . '). Please retry in a moment.');
+        }
+
         $publishResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media_publish", [
             'creation_id' => $creationId,
             'access_token' => $account->access_token,
         ]);
+
+        if (! $publishResp->successful() && str_contains((string) $publishResp->json('error.message'), 'Media ID is not available')) {
+            sleep(3);
+            $publishResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media_publish", [
+                'creation_id' => $creationId,
+                'access_token' => $account->access_token,
+            ]);
+        }
 
         if (! $publishResp->successful() || ! ($mediaId = $publishResp->json('id'))) {
             $msg = $publishResp->json('error.message') ?: 'Failed to publish Instagram post.';
