@@ -77,6 +77,7 @@ export default function ContentPlannerTab({
     const [commentText, setCommentText] = useState('');
     const [commentError, setCommentError] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
+    const [syncStatus, setSyncStatus] = useState(null);
 
     // Auto-select first available channel (within active brand filter if set).
     const effectiveAccountId =
@@ -207,29 +208,53 @@ export default function ContentPlannerTab({
     const importYtMut = useMutation({
         mutationFn: async () => {
             const ytAccounts = accounts.filter((a) => a.platform === 'youtube');
+            let imported = 0;
+            let linked = 0;
+            let updated = 0;
             for (const acc of ytAccounts) {
-                await socialApi.syncYouTubeToPlanner(acc.id, 200);
+                const res = await socialApi.syncYouTubeToPlanner(acc.id, 200);
+                imported += res?.imported || 0;
+                linked += res?.linked || 0;
+                updated += res?.updated || 0;
             }
+            return { imported, linked, updated };
         },
-        onSuccess: () => {
+        onSuccess: ({ imported, linked, updated }) => {
             setErrorMsg('');
+            setSyncStatus({ type: 'success', text: `YouTube synced: ${imported} imported, ${linked} linked, ${updated} updated.` });
             onSaved();
         },
-        onError: (err) => setErrorMsg(err?.response?.data?.message || 'Failed to import YouTube videos.'),
+        onError: (err) => {
+            const msg = err?.response?.data?.message || 'Failed to import YouTube videos.';
+            setErrorMsg(msg);
+            setSyncStatus({ type: 'error', text: msg });
+        },
     });
 
     const importIgMut = useMutation({
         mutationFn: async () => {
             const igAccounts = accounts.filter((a) => a.platform === 'instagram');
+            let imported = 0;
+            let linked = 0;
+            let updated = 0;
             for (const acc of igAccounts) {
-                await socialApi.syncInstagramToPlanner(acc.id, 100);
+                const res = await socialApi.syncInstagramToPlanner(acc.id, 100);
+                imported += res?.imported || 0;
+                linked += res?.linked || 0;
+                updated += res?.updated || 0;
             }
+            return { imported, linked, updated };
         },
-        onSuccess: () => {
+        onSuccess: ({ imported, linked, updated }) => {
             setErrorMsg('');
+            setSyncStatus({ type: 'success', text: `Instagram synced: ${imported} imported, ${linked} linked, ${updated} updated.` });
             onSaved();
         },
-        onError: (err) => setErrorMsg(err?.response?.data?.message || 'Failed to import Instagram media.'),
+        onError: (err) => {
+            const msg = err?.response?.data?.message || 'Failed to import Instagram media.';
+            setErrorMsg(msg);
+            setSyncStatus({ type: 'error', text: msg });
+        },
     });
 
     const brandScopedContents = useMemo(() => {
@@ -978,6 +1003,20 @@ export default function ContentPlannerTab({
             )}
 
             <div className="space-y-4">
+                {syncStatus && (
+                    <div
+                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs ${
+                            syncStatus.type === 'error'
+                                ? 'border-red-200 bg-red-50 text-red-700'
+                                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        }`}
+                    >
+                        <span>{syncStatus.text}</span>
+                        <button type="button" onClick={() => setSyncStatus(null)} className="ml-3 font-semibold opacity-70 hover:opacity-100">
+                            ✕
+                        </button>
+                    </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-gray-200 bg-white p-3.5 shadow-sm">
                     <div className="flex flex-wrap gap-1">
                         {STAGES.map((s) => (

@@ -1699,7 +1699,10 @@ class SocialOAuthSyncService
                 'comments_count' => $comments,
             ];
             $scored = $growth->scoreContent($data);
-            $created = \App\Models\SocialContent::create(array_merge($data, $scored));
+            $created = new \App\Models\SocialContent(array_merge($data, $scored));
+            $created->workspace_id = $account->workspace_id;
+            $created->user_id = $account->user_id;
+            $created->save();
             $imported++;
             $syncedItems[] = $created;
         }
