@@ -218,6 +218,20 @@ export default function ContentPlannerTab({
         onError: (err) => setErrorMsg(err?.response?.data?.message || 'Failed to import YouTube videos.'),
     });
 
+    const importIgMut = useMutation({
+        mutationFn: async () => {
+            const igAccounts = accounts.filter((a) => a.platform === 'instagram');
+            for (const acc of igAccounts) {
+                await socialApi.syncInstagramToPlanner(acc.id, 100);
+            }
+        },
+        onSuccess: () => {
+            setErrorMsg('');
+            onSaved();
+        },
+        onError: (err) => setErrorMsg(err?.response?.data?.message || 'Failed to import Instagram media.'),
+    });
+
     const brandScopedContents = useMemo(() => {
         if (!brandFilter) return contents;
         const selectedBrand = brands.find((b) => String(b.id) === String(brandFilter));
@@ -1033,6 +1047,16 @@ export default function ContentPlannerTab({
                                 className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
                             >
                                 {importYtMut.isPending ? 'Syncing YT…' : '↻ Sync YT Videos'}
+                            </button>
+                        )}
+                        {canManage && accounts.some((a) => a.platform === 'instagram') && (
+                            <button
+                                type="button"
+                                disabled={importIgMut.isPending}
+                                onClick={() => importIgMut.mutate()}
+                                className="rounded-lg border border-pink-200 bg-pink-50 px-2.5 py-1 text-xs font-medium text-pink-700 hover:bg-pink-100 disabled:opacity-50"
+                            >
+                                {importIgMut.isPending ? 'Syncing IG…' : '↻ Sync IG Media'}
                             </button>
                         )}
                         <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">

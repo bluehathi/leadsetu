@@ -418,4 +418,23 @@ class GoogleDriveController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
     }
+
+    public function syncInstagramToPlanner(
+        Request $request,
+        SocialAccount $socialAccount,
+        \App\Services\SocialOAuthSyncService $socialSync
+    ): JsonResponse {
+        Gate::authorize('create', SocialContent::class);
+
+        $limit = max(1, min(500, (int) $request->input('limit', 100)));
+
+        try {
+            $result = $socialSync->syncInstagramMediaToPlanner($socialAccount, $limit);
+            $this->audit->log('instagram_media_synced_to_planner', $socialAccount, "Synced Instagram media to Content Planner ({$result['linked']} linked, {$result['imported']} imported)");
+
+            return response()->json(['data' => $result]);
+        } catch (Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
 }

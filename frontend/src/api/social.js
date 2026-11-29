@@ -80,4 +80,6 @@ export const socialApi = {
         api.post(`/social/contents/${contentId}/sync-facebook`).then((r) => r.data.data),
     syncYouTubeToPlanner: (accountId, limit = 25) =>
         api.post(`/social/accounts/${accountId}/sync-youtube-planner`, { limit }).then((r) => r.data.data),
+    syncInstagramToPlanner: (accountId, limit = 100) =>
+        api.post(`/social/accounts/${accountId}/sync-instagram-planner`, { limit }).then((r) => r.data.data),
 };

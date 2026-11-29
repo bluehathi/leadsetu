@@ -1536,4 +1536,179 @@ class SocialOAuthSyncService
 
         return $account->fresh();
     }
+
+    /**
+     * Sync existing live Instagram posts/reels into Content Planner, linking matching
+     * unlinked items and importing missing media with their real instagram_media_id.
+     */
+    public function syncInstagramMediaToPlanner(SocialAccount $account, int $limit = 100): array
+    {
+        if ($account->platform !== 'instagram') {
+            throw new \RuntimeException('Selected account must be a connected Instagram account.');
+        }
+
+        if (! $account->access_token || ! $account->external_id) {
+            throw new \RuntimeException('Instagram access token or account ID is missing. Please reconnect Instagram.');
+        }
+
+        $version = config('services.instagram.graph_version', 'v21.0');
+        $limit = max(1, min(500, $limit));
+        $allPosts = [];
+        $after = null;
+
+        while (count($allPosts) < $limit) {
+            $batchSize = min(50, $limit - count($allPosts));
+            $params = [
+                'fields' => 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,insights.metric(views,reach)',
+                'limit' => $batchSize,
+                'access_token' => $account->access_token,
+            ];
+            if ($after) {
+                $params['after'] = $after;
+            }
+
+            $resp = Http::get("https://graph.facebook.com/{$version}/{$account->external_id}/media", $params);
+            if (! $resp->successful()) {
+                // Retry without insights.metric(...) in case insights permission/metric is unsupported for a media type.
+                $params['fields'] = 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
+                $resp = Http::get("https://graph.facebook.com/{$version}/{$account->external_id}/media", $params);
+            }
+
+            if (! $resp->successful()) {
+                $errMsg = $resp->json('error.message') ?: 'Failed to fetch Instagram media. Token may need re-authentication.';
+                throw new \RuntimeException($errMsg);
+            }
+
+            $batch = $resp->json('data', []);
+            if (empty($batch)) {
+                break;
+            }
+
+            foreach ($batch as $post) {
+                $allPosts[] = $post;
+            }
+
+            $after = $resp->json('paging.cursors.after');
+            if (! $after || ! $resp->json('paging.next')) {
+                break;
+            }
+        }
+
+        $allPosts = array_slice($allPosts, 0, $limit);
+        $growth = app(SocialGrowthService::class);
+        $linked = 0;
+        $imported = 0;
+        $updated = 0;
+        $syncedItems = [];
+
+        foreach ($allPosts as $post) {
+            $igId = (string) ($post['id'] ?? '');
+            if ($igId === '') {
+                continue;
+            }
+
+            $caption = trim((string) ($post['caption'] ?? ''));
+            $firstLine = trim((string) strtok($caption, "\r\n"));
+            $mediaProductType = strtoupper((string) ($post['media_product_type'] ?? ''));
+            $mediaType = strtoupper((string) ($post['media_type'] ?? ''));
+            $contentType = ($mediaProductType === 'REELS' || $mediaType === 'VIDEO')
+                ? 'reel'
+                : ($mediaType === 'CAROUSEL_ALBUM' ? 'carousel' : 'post');
+
+            $fallbackTitle = $contentType === 'reel' ? 'Instagram Reel' : 'Instagram Post';
+            $title = $firstLine !== '' ? mb_strimwidth($firstLine, 0, 120, '…') : $fallbackTitle;
+
+            preg_match_all('/#([A-Za-z0-9_]+)/u', $caption, $hashMatches);
+            $hashtags = array_values(array_unique(array_map('strtolower', $hashMatches[1] ?? [])));
+
+            $thumbUrl = $post['thumbnail_url'] ?? ($post['media_url'] ?? null);
+            $publishedUrl = $post['permalink'] ?? null;
+            $publishedAt = isset($post['timestamp'])
+                ? \Illuminate\Support\Carbon::parse($post['timestamp'])->utc()
+                : now()->utc();
+
+            $likes = (int) ($post['like_count'] ?? 0);
+            $comments = (int) ($post['comments_count'] ?? 0);
+            $insightMap = [];
+            foreach ($post['insights']['data'] ?? [] as $m) {
+                if (! empty($m['name'])) {
+                    $insightMap[$m['name']] = (int) ($m['values'][0]['value'] ?? 0);
+                }
+            }
+            $views = $insightMap['views'] ?? ($insightMap['plays'] ?? ($insightMap['reach'] ?? 0));
+
+            $existingById = \App\Models\SocialContent::where('social_account_id', $account->id)
+                ->where('instagram_media_id', $igId)
+                ->first();
+
+            if ($existingById) {
+                $existingById->forceFill([
+                    'published_url' => $existingById->published_url ?: $publishedUrl,
+                    'thumbnail_url' => $existingById->thumbnail_url ?: $thumbUrl,
+                    'views_count' => $views,
+                    'likes_count' => $likes,
+                    'comments_count' => $comments,
+                ])->save();
+                $updated++;
+                $syncedItems[] = $existingById;
+                continue;
+            }
+
+            $unlinkedMatch = \App\Models\SocialContent::where('social_account_id', $account->id)
+                ->whereNull('instagram_media_id')
+                ->where(function ($q) use ($title, $publishedUrl) {
+                    $q->whereRaw('LOWER(TRIM(title)) = ?', [mb_strtolower($title)]);
+                    if ($publishedUrl) {
+                        $q->orWhere('published_url', $publishedUrl);
+                    }
+                })
+                ->first();
+
+            if ($unlinkedMatch) {
+                $unlinkedMatch->forceFill([
+                    'instagram_media_id' => $igId,
+                    'published_url' => $publishedUrl,
+                    'thumbnail_url' => $unlinkedMatch->thumbnail_url ?: $thumbUrl,
+                    'status' => 'published',
+                    'published_at' => $unlinkedMatch->published_at ?: $publishedAt,
+                    'views_count' => $views,
+                    'likes_count' => $likes,
+                    'comments_count' => $comments,
+                    'publish_error' => null,
+                ])->save();
+                $linked++;
+                $syncedItems[] = $unlinkedMatch;
+                continue;
+            }
+
+            $data = [
+                'social_account_id' => $account->id,
+                'platform' => 'instagram',
+                'content_type' => $contentType,
+                'title' => $title,
+                'description' => $caption,
+                'tags' => [],
+                'hashtags' => $hashtags,
+                'thumbnail_url' => $thumbUrl,
+                'instagram_media_id' => $igId,
+                'published_url' => $publishedUrl,
+                'status' => 'published',
+                'published_at' => $publishedAt,
+                'views_count' => $views,
+                'likes_count' => $likes,
+                'comments_count' => $comments,
+            ];
+            $scored = $growth->scoreContent($data);
+            $created = \App\Models\SocialContent::create(array_merge($data, $scored));
+            $imported++;
+            $syncedItems[] = $created;
+        }
+
+        return [
+            'linked' => $linked,
+            'imported' => $imported,
+            'updated' => $updated,
+            'total_processed' => count($syncedItems),
+        ];
+    }
 }
