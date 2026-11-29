@@ -51,4 +51,10 @@ return [
         'graph_version' => env('INSTAGRAM_GRAPH_VERSION', 'v21.0'),
     ],
 
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID', env('YOUTUBE_CLIENT_ID')),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET', env('YOUTUBE_CLIENT_SECRET')),
+        'redirect' => env('GOOGLE_REDIRECT_URI', rtrim((string) env('APP_URL', ''), '/') . '/api/v1/auth/google/callback'),
+    ],
+
 ];

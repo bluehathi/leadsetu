@@ -1,17 +1,20 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { register } from '../api/auth';
 import AuthShell from '../components/AuthShell';
+import GoogleAuthButton from '../components/GoogleAuthButton';
 import { Button, Field, inputClass } from '../components/ui';
 import { parseApiError } from '../lib/errors';
 
 export default function Register() {
     const [form, setForm] = useState({ name: '', email: '', password: '', password_confirmation: '' });
     const [error, setError] = useState({ fields: {} });
+    const [params] = useSearchParams();
     const navigate = useNavigate();
     const qc = useQueryClient();
     const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+    const googleError = params.get('google_error');
 
     const submit = async (e) => {
         e.preventDefault();
@@ -26,6 +29,8 @@ export default function Register() {
 
     return (
         <AuthShell title="Create your workspace" footer={<>Already registered? <Link className="text-blue-600 hover:underline" to="/login">Sign in</Link></>}>
+            {googleError && !error.message && <p className="text-sm text-red-600">{googleError}</p>}
+            <GoogleAuthButton mode="register" label="Sign up with Google" />
             <form onSubmit={submit} className="space-y-4">
                 {error.message && !Object.keys(error.fields).length && <p className="text-sm text-red-600">{error.message}</p>}
                 <Field label="Your name" error={error.fields.name}><input className={inputClass} value={form.name} onChange={set('name')} /></Field>

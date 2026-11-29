@@ -14,9 +14,9 @@ class RegistrationService
     public const OWNER_ROLE = 'WorkSpace Owner';
 
     /** Creates a new workspace and its first user (the workspace owner) atomically. */
-    public function register(array $data): User
+    public function register(array $data, bool $verifiedByOAuth = false): User
     {
-        $user = DB::transaction(function () use ($data) {
+        $user = DB::transaction(function () use ($data, $verifiedByOAuth) {
             $workspace = Workspace::create([
                 'name' => $data['name'] . "'s Workspace",
                 'description' => null,
@@ -29,6 +29,10 @@ class RegistrationService
                 'workspace_id' => $workspace->id,
             ]);
 
+            if ($verifiedByOAuth) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
+
             $workspace->owners()->attach($user->id);
             // Only the shared system role is visible to anonymous visitors, so a tenant can never shadow it.
             $user->assignRole(Role::findByName(self::OWNER_ROLE, 'web'));
@@ -36,7 +40,9 @@ class RegistrationService
             return $user;
         });
 
-        $this->sendVerification($user);
+        if (! $verifiedByOAuth) {
+            $this->sendVerification($user);
+        }
 
         return $user;
     }

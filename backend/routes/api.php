@@ -11,6 +11,10 @@ Route::prefix('v1')->group(function () {
     // Public account endpoints (rate limited; they answer uniformly to avoid leaking which accounts exist).
     Route::post('auth/login', [V1\AuthController::class, 'login'])->middleware('throttle:20,1');
     Route::post('auth/register', [V1\AuthController::class, 'register'])->middleware('throttle:6,1');
+    Route::middleware(['web', 'throttle:20,1'])->group(function () {
+        Route::get('auth/google/redirect', [V1\GoogleAuthController::class, 'redirect']);
+        Route::get('auth/google/callback', [V1\GoogleAuthController::class, 'callback']);
+    });
     Route::post('auth/forgot-password', [V1\PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
     Route::post('auth/reset-password', [V1\PasswordResetController::class, 'reset'])->middleware('throttle:5,1');
     // Target of the signed link in the verification email (name required by Laravel's notification).
