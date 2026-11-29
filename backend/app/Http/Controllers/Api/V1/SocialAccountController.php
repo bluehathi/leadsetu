@@ -153,13 +153,22 @@ class SocialAccountController extends Controller implements HasMiddleware
     public function oauthCallback(Request $request, string $platform): RedirectResponse
     {
         $frontendUrl = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
+        $state = (string) $request->query('state', '');
+
+        if ($platform === 'youtube' && GoogleAuthController::isGoogleAuthState($state)) {
+            $query = http_build_query(array_filter(
+                $request->only(['code', 'state', 'error']),
+                fn ($v) => $v !== null && $v !== ''
+            ));
+
+            return redirect('/api/v1/auth/google/callback' . ($query !== '' ? '?' . $query : ''));
+        }
 
         if ($request->filled('error')) {
             return redirect()->away("{$frontendUrl}/social?oauth_error=".urlencode((string) $request->query('error')));
         }
 
         try {
-            $state = (string) $request->query('state');
             $code = (string) $request->query('code');
 
             if ($platform === 'youtube' && $this->drive->isDriveState($state)) {

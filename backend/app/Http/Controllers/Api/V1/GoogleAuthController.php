@@ -33,6 +33,7 @@ class GoogleAuthController extends Controller
         }
 
         $state = Crypt::encryptString(json_encode([
+            'flow' => 'google_auth',
             'mode' => $mode,
             'nonce' => Str::random(24),
             'exp' => now()->addMinutes(10)->timestamp,
@@ -133,6 +134,20 @@ class GoogleAuthController extends Controller
         } catch (Throwable $e) {
             Log::error('Google OAuth login failed: ' . $e->getMessage());
             return $this->redirectWithError($mode, 'Google sign-in failed. Please try again.');
+        }
+    }
+
+    public static function isGoogleAuthState(string $state): bool
+    {
+        if ($state === '') {
+            return false;
+        }
+
+        try {
+            $decoded = json_decode(Crypt::decryptString($state), true, 512, JSON_THROW_ON_ERROR);
+            return is_array($decoded) && ($decoded['flow'] ?? null) === 'google_auth';
+        } catch (Throwable) {
+            return false;
         }
     }
 
