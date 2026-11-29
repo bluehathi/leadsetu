@@ -352,6 +352,14 @@ export default function ContentPlannerTab({
         return normalized.length === 16 ? `${normalized}:00` : normalized;
     };
 
+    const editingItem = useMemo(
+        () => (editingId ? contents.find((c) => c.id === editingId) : null),
+        [editingId, contents]
+    );
+    const isPublishedIgLocked = Boolean(
+        editingId && editingItem?.platform === 'instagram' && editingItem?.status === 'published'
+    );
+
     const handleSubmit = (e) => {
         e.preventDefault();
         if (!effectiveAccountId) {
@@ -388,6 +396,10 @@ export default function ContentPlannerTab({
         };
 
         if (editingId) {
+            if (isPublishedIgLocked) {
+                setErrorMsg('Published Instagram posts cannot be updated via API.');
+                return;
+            }
             updateMut.mutate({ id: editingId, payload });
         } else {
             const alsoShareIds = extraAccountIds.filter((aid) => String(aid) !== String(effectiveAccountId));
@@ -475,6 +487,12 @@ export default function ContentPlannerTab({
                                     </button>
                                 </div>
                             </div>
+
+                    {isPublishedIgLocked && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                            🔒 This Instagram post is already published. Instagram API does not allow editing live captions, media, or covers, so updating is disabled.
+                        </div>
+                    )}
 
                     {errorMsg && (
                         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -975,8 +993,9 @@ export default function ContentPlannerTab({
                         <div className="mt-4 flex gap-2 border-t border-gray-100 pt-4">
                             <button
                                 type="submit"
-                                disabled={createMut.isPending || updateMut.isPending}
-                                className="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                                disabled={createMut.isPending || updateMut.isPending || isPublishedIgLocked}
+                                title={isPublishedIgLocked ? 'Published Instagram posts cannot be updated' : undefined}
+                                className="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {editingId
                                     ? updateMut.isPending
