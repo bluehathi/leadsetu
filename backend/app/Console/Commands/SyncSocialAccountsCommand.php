@@ -51,9 +51,11 @@ class SyncSocialAccountsCommand extends Command
         $driveCount = 0;
         if (! $platform) {
             foreach (GoogleDriveConnection::withoutGlobalScopes()->cursor() as $conn) {
+                if (\App\Models\Workspace::where('id', $conn->workspace_id)->value('is_active') === false) {
+                    continue;
+                }
                 try {
-                    $driveService->listFiles($conn, $conn->default_folder_id ?: null, null, true);
-                    $driveCount++;
+                    $driveCount += $driveService->syncFolderTree($conn, $conn->default_folder_id ?: null, 100);
                 } catch (\Throwable $e) {
                     report($e);
                     $this->warn("Drive #{$conn->id} failed: {$e->getMessage()}");

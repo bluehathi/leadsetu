@@ -211,7 +211,7 @@ class GoogleDriveService
             'q' => implode(' and ', $clauses),
             'fields' => 'files(id,name,mimeType,size,thumbnailLink,webViewLink,modifiedTime,videoMediaMetadata,parents)',
             'orderBy' => 'folder,modifiedTime desc',
-            'pageSize' => 60,
+            'pageSize' => 100,
             'supportsAllDrives' => 'true',
             'includeItemsFromAllDrives' => 'true',
         ]);
@@ -420,13 +420,33 @@ class GoogleDriveService
                     ]);
 
                 if ($thumbDownload->successful() && file_exists($tempThumbPath) && filesize($tempThumbPath) > 0) {
+                    $thumbMime = strtolower((string) strtok((string) ($thumbDownload->header('Content-Type') ?: 'image/jpeg'), ';'));
+                    if (! str_starts_with($thumbMime, 'image/')) {
+                        $thumbMime = 'image/jpeg';
+                    }
                     $thumbStream = fopen($tempThumbPath, 'rb');
-                    Http::withToken($ytToken)
-                        ->withBody($thumbStream, 'image/jpeg')
+                    $thumbSetResp = Http::withToken($ytToken)
+                        ->withBody($thumbStream, $thumbMime)
                         ->post("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={$youtubeVideoId}");
                     if (is_resource($thumbStream)) {
                         fclose($thumbStream);
                     }
+                    if (! $thumbSetResp->successful()) {
+                        $thumbErr = $thumbSetResp->json('error.message') ?: ('HTTP ' . $thumbSetResp->status());
+                        \Illuminate\Support\Facades\Log::warning("YouTube thumbnail upload failed for content #{$content->id} ({$youtubeVideoId}): {$thumbErr}");
+                        app(NotificationService::class)->notifyWorkspace(
+                            (int) $content->workspace_id,
+                            'social_publish',
+                            'youtube_thumbnail_failed',
+                            'warning',
+                            'YouTube thumbnail upload failed',
+                            "Video '{$content->title}' published, but custom thumbnail failed: {$thumbErr}",
+                            '/social?tab=content',
+                            ['social_content_id' => $content->id, 'youtube_video_id' => $youtubeVideoId]
+                        );
+                    }
+                } else {
+                    \Illuminate\Support\Facades\Log::warning("Failed to download Drive thumbnail {$content->drive_thumbnail_file_id} for content #{$content->id}");
                 }
             }
 
@@ -447,6 +467,35 @@ class GoogleDriveService
                 @unlink($tempThumbPath);
             }
         }
+    }
+
+    /**
+     * Refresh Drive metadata cache for a root folder and its subfolders (up to $maxFolders).
+     */
+    public function syncFolderTree(GoogleDriveConnection $conn, ?string $rootFolderId = null, int $maxFolders = 100): int
+    {
+        $queue = [$rootFolderId ?: 'root'];
+        $visited = [];
+        $syncedFolders = 0;
+
+        while (! empty($queue) && $syncedFolders < $maxFolders) {
+            $folderId = array_shift($queue);
+            if (isset($visited[$folderId])) {
+                continue;
+            }
+            $visited[$folderId] = true;
+
+            $result = $this->listFiles($conn, $folderId === 'root' ? null : $folderId, null, true);
+            $syncedFolders++;
+
+            foreach ($result['items'] ?? [] as $item) {
+                if (! empty($item['is_folder']) && ! empty($item['id']) && ! isset($visited[$item['id']])) {
+                    $queue[] = $item['id'];
+                }
+            }
+        }
+
+        return $syncedFolders;
     }
 
     public function streamFileForSignedProxy(int $workspaceId, string $fileId): array

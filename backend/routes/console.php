@@ -8,5 +8,5 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('social:sync')->cron('*/20 * * * *');
+Schedule::command('social:sync')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('social:publish-scheduled')->everyMinute()->withoutOverlapping();
