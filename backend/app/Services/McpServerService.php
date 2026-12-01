@@ -1250,11 +1250,10 @@ class McpServerService
             || ! empty($args['drive_file_id'])
             || ! empty($args['drive_thumbnail_file_id']);
 
-        $allowedParents = null;
+        $conn = null;
         if ($hasDriveInput) {
             $conn = $this->requireDriveConnection();
             $this->driveService->assertDriveLocked($conn);
-            $allowedParents = $this->driveService->getDescendantFolderIds($conn->workspace_id, $conn->default_folder_id);
         }
 
         if (array_key_exists('drive_folder_id', $args)) {
@@ -1263,21 +1262,21 @@ class McpServerService
                 $extra['drive_folder_id'] = null;
                 $extra['drive_folder_name'] = null;
             } else {
-                if ($conn && $conn->lock_to_default_folder && ! $this->driveService->isFolderWithinTree($conn->workspace_id, $conn->default_folder_id, $folderId)) {
+                $folder = $this->driveService->findOrFetchFile($conn, $folderId);
+                if ($conn && $conn->lock_to_default_folder && $folderId !== $conn->default_folder_id && ! $this->driveService->isParentAllowedInLockedTree($conn, $folder?->parent_folder_id)) {
                     throw new InvalidArgumentException('Access is locked to the default Google Drive folder.');
                 }
-                $folder = GoogleDriveFile::where('drive_file_id', $folderId)->where('is_folder', true)->first();
                 $extra['drive_folder_id'] = $folderId;
                 $extra['drive_folder_name'] = $folder?->name ?? ($conn?->default_folder_id === $folderId ? $conn?->default_folder_name : null);
             }
         }
 
         if (! empty($args['drive_file_id'])) {
-            $file = GoogleDriveFile::where('drive_file_id', $args['drive_file_id'])->first();
+            $file = $this->driveService->findOrFetchFile($conn, (string) $args['drive_file_id']);
             if (! $file || ! $file->is_video) {
-                throw new InvalidArgumentException('drive_file_id must refer to a cached Google Drive video file.');
+                throw new InvalidArgumentException('drive_file_id must refer to a Google Drive video file.');
             }
-            if ($allowedParents !== null && ! in_array($file->parent_folder_id, $allowedParents, true)) {
+            if (! $this->driveService->isParentAllowedInLockedTree($conn, $file->parent_folder_id)) {
                 throw new InvalidArgumentException('Access is locked to the default Google Drive folder.');
             }
             $extra['drive_file_id'] = $file->drive_file_id;
@@ -1286,11 +1285,11 @@ class McpServerService
             $extra['drive_mime_type'] = $file->mime_type;
         }
         if (! empty($args['drive_thumbnail_file_id'])) {
-            $thumb = GoogleDriveFile::where('drive_file_id', $args['drive_thumbnail_file_id'])->first();
+            $thumb = $this->driveService->findOrFetchFile($conn, (string) $args['drive_thumbnail_file_id']);
             if (! $thumb || ! $thumb->is_image) {
-                throw new InvalidArgumentException('drive_thumbnail_file_id must refer to a cached Google Drive image file.');
+                throw new InvalidArgumentException('drive_thumbnail_file_id must refer to a Google Drive image file.');
             }
-            if ($allowedParents !== null && ! in_array($thumb->parent_folder_id, $allowedParents, true)) {
+            if (! $this->driveService->isParentAllowedInLockedTree($conn, $thumb->parent_folder_id)) {
                 throw new InvalidArgumentException('Access is locked to the default Google Drive folder.');
             }
             $extra['drive_thumbnail_file_id'] = $thumb->drive_file_id;

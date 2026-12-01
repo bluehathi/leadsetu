@@ -290,6 +290,98 @@ class GoogleDriveService
         return in_array($targetFolderId, $this->getDescendantFolderIds($workspaceId, $rootFolderId), true);
     }
 
+    /**
+     * Return a cached GoogleDriveFile or fetch & cache its metadata directly from Google Drive API.
+     */
+    public function findOrFetchFile(GoogleDriveConnection $conn, string $fileId): ?GoogleDriveFile
+    {
+        $cached = GoogleDriveFile::withoutGlobalScopes()
+            ->where('workspace_id', $conn->workspace_id)
+            ->where('drive_file_id', $fileId)
+            ->first();
+
+        if ($cached) {
+            return $cached;
+        }
+
+        $token = $this->ensureFreshToken($conn);
+        $resp = Http::withToken($token)->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
+            'fields' => 'id,name,mimeType,size,thumbnailLink,webViewLink,modifiedTime,videoMediaMetadata,parents,trashed',
+            'supportsAllDrives' => 'true',
+        ]);
+
+        if (! $resp->successful()) {
+            return null;
+        }
+
+        $f = $resp->json();
+        if (empty($f['id']) || ! empty($f['trashed'])) {
+            return null;
+        }
+
+        $mimeType = (string) ($f['mimeType'] ?? '');
+        $record = GoogleDriveFile::withoutGlobalScopes()->firstOrNew([
+            'workspace_id' => $conn->workspace_id,
+            'drive_file_id' => $f['id'],
+        ]);
+        $record->forceFill([
+            'workspace_id' => $conn->workspace_id,
+            'drive_file_id' => $f['id'],
+            'parent_folder_id' => $f['parents'][0] ?? 'root',
+            'name' => (string) ($f['name'] ?? 'Untitled'),
+            'mime_type' => $mimeType,
+            'is_folder' => $mimeType === 'application/vnd.google-apps.folder',
+            'is_video' => str_starts_with($mimeType, 'video/'),
+            'is_image' => str_starts_with($mimeType, 'image/'),
+            'size' => isset($f['size']) ? (int) $f['size'] : null,
+            'thumbnail_url' => $f['thumbnailLink'] ?? null,
+            'web_view_url' => $f['webViewLink'] ?? null,
+            'modified_time' => isset($f['modifiedTime']) ? \Illuminate\Support\Carbon::parse($f['modifiedTime']) : null,
+            'duration_millis' => isset($f['videoMediaMetadata']['durationMillis'])
+                ? (int) $f['videoMediaMetadata']['durationMillis']
+                : null,
+            'synced_at' => now(),
+        ])->save();
+
+        return $record;
+    }
+
+    /**
+     * Check whether a Drive item's parent folder sits inside the locked default folder tree,
+     * walking up uncached parent folders on demand when needed.
+     */
+    public function isParentAllowedInLockedTree(GoogleDriveConnection $conn, ?string $parentFolderId): bool
+    {
+        if (! $conn->lock_to_default_folder || ! $conn->default_folder_id) {
+            return true;
+        }
+        if (! $parentFolderId || $parentFolderId === 'root') {
+            return false;
+        }
+
+        $allowed = $this->getDescendantFolderIds($conn->workspace_id, $conn->default_folder_id);
+        if (in_array($parentFolderId, $allowed, true)) {
+            return true;
+        }
+
+        $cursor = $parentFolderId;
+        for ($hop = 0; $hop < 10; $hop++) {
+            if ($cursor === $conn->default_folder_id || in_array($cursor, $allowed, true)) {
+                return true;
+            }
+            if (! $cursor || $cursor === 'root') {
+                return false;
+            }
+            $folder = $this->findOrFetchFile($conn, $cursor);
+            if (! $folder) {
+                return false;
+            }
+            $cursor = $folder->parent_folder_id;
+        }
+
+        return false;
+    }
+
     public function getDescendantFolderIds(int $workspaceId, string $rootFolderId): array
     {
         $allFolders = GoogleDriveFile::withoutGlobalScopes()
