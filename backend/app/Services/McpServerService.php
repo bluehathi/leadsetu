@@ -853,6 +853,21 @@ class McpServerService
         $content = SocialContent::create(array_merge($data, $scored));
         $this->audit->log('social_content_created', $content, "MCP created {$content->platform} content: {$content->title}");
 
+        $tz = $this->workspaceTimezone();
+        $isScheduled = $content->status === 'scheduled' && $content->scheduled_at;
+        app(NotificationService::class)->notifyWorkspace(
+            (int) $content->workspace_id,
+            'mcp',
+            $isScheduled ? 'mcp_content_scheduled' : 'mcp_content_created',
+            'info',
+            $isScheduled ? ('AI scheduled ' . ucfirst($content->platform) . ' post') : ('AI created ' . ucfirst($content->platform) . " {$content->status}"),
+            $isScheduled
+                ? "'{$content->title}' scheduled for " . $content->scheduled_at->copy()->setTimezone($tz)->format('M d, H:i') . " ({$tz})."
+                : "'{$content->title}' added to Content Planner (#{$content->id}).",
+            '/social?tab=content',
+            ['social_content_id' => $content->id, 'platform' => $content->platform]
+        );
+
         return $content->load('account:id,platform,account_name,handle')->toArray();
     }
 
@@ -897,6 +912,20 @@ class McpServerService
 
         $content->update(array_merge($updates, $scored));
         $this->audit->log('social_content_updated', $content, "MCP updated {$content->platform} content: {$content->title}");
+
+        if ((array_key_exists('scheduled_at', $updates) || ($updates['status'] ?? null) === 'scheduled') && $content->status === 'scheduled' && $content->scheduled_at) {
+            $tz = $this->workspaceTimezone();
+            app(NotificationService::class)->notifyWorkspace(
+                (int) $content->workspace_id,
+                'mcp',
+                'mcp_content_scheduled',
+                'info',
+                'AI scheduled ' . ucfirst($content->platform) . ' post',
+                "'{$content->title}' scheduled for " . $content->scheduled_at->copy()->setTimezone($tz)->format('M d, H:i') . " ({$tz}).",
+                '/social?tab=content',
+                ['social_content_id' => $content->id, 'platform' => $content->platform]
+            );
+        }
 
         if (! empty($args['push_to_youtube'])) {
             $content = $this->driveService->updateLiveYouTubeVideo($content->fresh());
@@ -971,6 +1000,17 @@ class McpServerService
         $scored = $this->growthService->scoreContent($data);
         $copy = SocialContent::create(array_merge($data, $scored));
         $this->audit->log('social_content_duplicated', $copy, "MCP duplicated #{$source->id} as #{$copy->id}: {$copy->title}");
+
+        app(NotificationService::class)->notifyWorkspace(
+            (int) $copy->workspace_id,
+            'mcp',
+            'mcp_content_duplicated',
+            'info',
+            'AI duplicated content as draft',
+            "Duplicated #{$source->id} as #{$copy->id}: '{$copy->title}'.",
+            '/social?tab=content',
+            ['social_content_id' => $copy->id, 'source_content_id' => $source->id, 'platform' => $copy->platform]
+        );
 
         return $copy->load('account:id,platform,account_name,handle')->toArray();
     }
@@ -1169,10 +1209,34 @@ class McpServerService
             throw new InvalidArgumentException("privacy_status must be 'public', 'unlisted', or 'private'.");
         }
 
-        $updated = $this->driveService->publishContent($content, $privacy);
-        $this->audit->log('social_content_published_now', $updated, "MCP published '{$updated->title}' to {$updated->platform}");
+        try {
+            $updated = $this->driveService->publishContent($content, $privacy);
+            $this->audit->log('social_content_published_now', $updated, "MCP published '{$updated->title}' to {$updated->platform}");
+            app(NotificationService::class)->notifyWorkspace(
+                (int) $updated->workspace_id,
+                'mcp',
+                'mcp_content_published',
+                'success',
+                'AI published to ' . ucfirst($updated->platform),
+                "'{$updated->title}' is now live.",
+                '/social?tab=content',
+                ['social_content_id' => $updated->id, 'platform' => $updated->platform]
+            );
 
-        return $updated->toArray();
+            return $updated->toArray();
+        } catch (\Throwable $e) {
+            app(NotificationService::class)->notifyWorkspace(
+                (int) $content->workspace_id,
+                'mcp',
+                'mcp_content_publish_failed',
+                'error',
+                'AI publish failed (' . ucfirst($content->platform) . ')',
+                "'{$content->title}' failed: {$e->getMessage()}",
+                '/social?tab=content',
+                ['social_content_id' => $content->id, 'platform' => $content->platform]
+            );
+            throw $e;
+        }
     }
 
     protected function requireDriveConnection(): GoogleDriveConnection
