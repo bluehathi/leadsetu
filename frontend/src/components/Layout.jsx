@@ -114,25 +114,29 @@ export default function Layout() {
             </aside>
             <div className="min-w-0 flex-1">
                 {me && !me.email_verified && (
-                    <div className="border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-800">
+                    <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs sm:px-6 sm:text-sm text-amber-800">
                         Please verify your email address ({me.email}).{' '}
                         {resent ? 'Verification email sent.' : <button className="font-medium underline" onClick={resend}>Resend email</button>}
                     </div>
                 )}
-                <header className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white/80 px-4 py-3 text-sm backdrop-blur lg:px-6">
-                    <div className="flex items-center gap-3">
-                        <button className="rounded-lg p-1.5 hover:bg-gray-100 lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+                <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-gray-200 bg-white/80 px-3 py-2.5 text-sm backdrop-blur sm:px-4 sm:py-3 lg:px-6">
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                        <button className="shrink-0 rounded-lg p-1.5 hover:bg-gray-100 lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu">
                             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
                         </button>
-                        <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">{me?.workspace?.name}</span>
+                        {me?.workspace?.name && (
+                            <span className="max-w-[130px] truncate rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 sm:max-w-xs sm:px-3">
+                                {me.workspace.name}
+                            </span>
+                        )}
                     </div>
-                    <span className="flex items-center gap-3">
+                    <span className="flex shrink-0 items-center gap-1.5 sm:gap-3">
                         <NotificationBell timezone={me?.workspace?.timezone || 'Asia/Kolkata'} />
-                        <Link to="/profile" className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-gray-100">
+                        <Link to="/profile" className="flex items-center gap-2 rounded-full p-1 hover:bg-gray-100 sm:py-1 sm:pl-1 sm:pr-3">
                             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-xs font-semibold text-white">{initials(me?.name)}</span>
                             <span className="hidden font-medium sm:inline">{me?.name}</span>
                         </Link>
-                        <button onClick={signOut} className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50">Sign out</button>
+                        <button onClick={signOut} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 sm:px-3 sm:text-sm">Sign out</button>
                     </span>
                 </header>
                 <main className="mx-auto max-w-7xl p-4 lg:p-8"><Outlet /></main>

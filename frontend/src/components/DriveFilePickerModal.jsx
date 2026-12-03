@@ -108,7 +108,7 @@ export default function DriveFilePickerModal({
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-xl">
-                <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 sm:px-5 sm:py-3.5">
                     <div>
                         <h3 className="text-base font-semibold text-gray-900">
                             {mode === 'folder'

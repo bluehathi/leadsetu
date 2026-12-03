@@ -505,7 +505,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Search files across Drive…"
-                                className="w-56 rounded-lg border px-3 py-1.5 text-xs"
+                                className="w-full rounded-lg border px-3 py-1.5 text-xs sm:w-56"
                             />
                         </>
                     )}

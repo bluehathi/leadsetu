@@ -147,11 +147,11 @@ export default function Leads() {
                 </>
             ) : (
                 <div>
-                    <div className="mb-4 flex items-center justify-between">
-                        <h1 className="text-2xl font-semibold">Leads</h1>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                        <h1 className="text-xl font-semibold sm:text-2xl">Leads</h1>
                         {tableProps.canCreate && <Button onClick={() => open(null)}>New</Button>}
                     </div>
-                    <input className={`${inputClass} mb-4 max-w-xs`} placeholder="Search…" value={state.search} onChange={(e) => state.setSearch(e.target.value)} />
+                    <input className={`${inputClass} mb-4 w-full sm:max-w-xs`} placeholder="Search…" value={state.search} onChange={(e) => state.setSearch(e.target.value)} />
                     {filters}
                     <Board search={state.search} mine={mine} canEdit={tableProps.canEdit} onEdit={open} />
                 </div>
@@ -162,11 +162,11 @@ export default function Leads() {
                     <form onSubmit={submit} className="max-h-[75vh] space-y-3 overflow-y-auto pr-1">
                         {error.message && !Object.keys(error.fields).length && <p className="text-sm text-red-600">{error.message}</p>}
                         <Field label="Name" error={error.fields.name}><input className={inputClass} value={values.name} onChange={set('name')} /></Field>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field label="Email" error={error.fields.email}><input className={inputClass} value={values.email} onChange={set('email')} /></Field>
                             <Field label="Phone" error={error.fields.phone}><input className={inputClass} value={values.phone} onChange={set('phone')} /></Field>
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field label="Linked company" error={error.fields.company_id}>
                                 <select className={inputClass} value={values.company_id} onChange={set('company_id')}>
                                     <option value="">None</option>
@@ -176,7 +176,7 @@ export default function Leads() {
                             <Field label="Company name" error={error.fields.company}><input className={inputClass} value={values.company} onChange={set('company')} /></Field>
                         </div>
                         <Field label="Job title" error={error.fields.title}><input className={inputClass} value={values.title} onChange={set('title')} /></Field>
-                        <div className="grid grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <Field label="Status" error={error.fields.status}>
                                 <select className={inputClass} value={values.status} onChange={set('status')}>{STATUSES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
                             </Field>
@@ -187,7 +187,7 @@ export default function Leads() {
                                 <select className={inputClass} value={values.priority} onChange={set('priority')}>{PRIORITIES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
                             </Field>
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field label="Deal value" error={error.fields.deal_value}><input className={inputClass} type="number" min="0" value={values.deal_value} onChange={set('deal_value')} /></Field>
                             <Field label="Expected close" error={error.fields.expected_close}><input className={inputClass} type="date" value={values.expected_close} onChange={set('expected_close')} /></Field>
                         </div>

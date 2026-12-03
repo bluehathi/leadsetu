@@ -567,7 +567,7 @@ export default function ContentPlannerTab({
                     )}
 
                     {/* Composer Section Tabs */}
-                    <div className="grid grid-cols-4 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 text-xs font-medium">
+                    <div className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 text-xs font-medium sm:grid-cols-4">
                         <button
                             type="button"
                             onClick={() => setFormTab('basics')}

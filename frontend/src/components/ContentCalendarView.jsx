@@ -127,7 +127,9 @@ export default function ContentCalendarView({ contents, bestTimes = null, timezo
                 </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">
+            <div className="-mx-2 overflow-x-auto px-2">
+                <div className="min-w-[640px] space-y-1">
+                    <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">
                 {DAYS.map((d, idx) => (
                     <div key={d} className="py-1 flex items-center justify-center gap-1">
                         <span>{d}</span>
@@ -204,6 +206,8 @@ export default function ContentCalendarView({ contents, bestTimes = null, timezo
                         </div>
                     );
                 })}
+                    </div>
+                </div>
             </div>
         </div>
     );

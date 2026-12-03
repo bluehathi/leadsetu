@@ -25,8 +25,8 @@ export const cardClass = 'rounded-xl border border-gray-200 bg-white shadow-sm';
 
 export function Modal({ title, onClose, children }) {
     return (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
-            <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
+            <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6" onClick={(e) => e.stopPropagation()}>
                 <h2 className="mb-4 text-lg font-semibold">{title}</h2>
                 {children}
             </div>
@@ -37,9 +37,9 @@ export function Modal({ title, onClose, children }) {
 export function Pagination({ meta, onPage }) {
     if (!meta || meta.last_page <= 1) return null;
     return (
-        <div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
             <span>Page {meta.current_page} of {meta.last_page} ({meta.total} total)</span>
-            <span className="space-x-2">
+            <span className="flex items-center gap-2">
                 <Button variant="secondary" disabled={meta.current_page <= 1} onClick={() => onPage(meta.current_page - 1)}>Previous</Button>
                 <Button variant="secondary" disabled={meta.current_page >= meta.last_page} onClick={() => onPage(meta.current_page + 1)}>Next</Button>
             </span>
