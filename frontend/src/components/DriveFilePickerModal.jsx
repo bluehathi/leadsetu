@@ -58,7 +58,7 @@ export default function DriveFilePickerModal({
         }
     }, [status, initializedDefault, initialFolderId, initialFolderName]);
 
-    const { data: filesData, isLoading: filesLoading } = useQuery({
+    const { data: filesData, isLoading: filesLoading, error: filesError } = useQuery({
         queryKey: ['social-drive-files', currentFolder.id, search],
         queryFn: () =>
             socialApi.listDriveFiles({
@@ -76,8 +76,10 @@ export default function DriveFilePickerModal({
                 refresh: 1,
             }),
         onSuccess: (fresh) => {
+            setFolderError('');
             qc.setQueryData(['social-drive-files', currentFolder.id, search], fresh);
         },
+        onError: (err) => setFolderError(err?.response?.data?.message || 'Failed to refresh from Google Drive.'),
     });
 
     const createFolderMut = useMutation({
@@ -142,6 +144,20 @@ export default function DriveFilePickerModal({
                                 className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-gray-50 disabled:opacity-50"
                             >
                                 {refreshMut.isPending ? 'Refreshing…' : 'Refresh'}
+                            </button>
+                        )}
+                        {(status?.needs_reconnect ||
+                            /reconnect|expired/i.test(folderError) ||
+                            /reconnect|expired/i.test(filesError?.response?.data?.message || '')) && (
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    const { url } = await socialApi.getDriveOAuthUrl();
+                                    window.location.href = url;
+                                }}
+                                className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+                            >
+                                Reconnect Drive
                             </button>
                         )}
                         <button

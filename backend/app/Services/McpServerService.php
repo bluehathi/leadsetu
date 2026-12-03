@@ -95,11 +95,12 @@ class McpServerService
             ],
             [
                 'name' => 'get_brand_analytics',
-                'description' => 'Get combined DB-cached analytics for a Social Brand across its YouTube, Instagram, and Facebook channels.',
+                'description' => 'Get combined analytics for a Social Brand across its YouTube, Instagram, and Facebook channels (reads DB cache by default, or pass refresh=true to sync live).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
                         'brand_id' => ['type' => 'integer', 'description' => 'SocialBrand ID from list_social_brands'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to fetch live analytics from connected platforms and refresh DB cache'],
                     ],
                     'required' => ['brand_id'],
                 ],
@@ -116,23 +117,25 @@ class McpServerService
             ],
             [
                 'name' => 'get_channel_analytics',
-                'description' => 'Get cached DB channel analytics (subscribers, views, 28-day watch time, traffic sources, recent uploads) for a social account.',
+                'description' => 'Get channel analytics (subscribers, views, 28-day watch time, traffic sources, recent uploads) for a social account (reads DB cache by default, or pass refresh=true to sync live).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
                         'account_id' => ['type' => 'integer', 'description' => 'SocialAccount ID from list_social_accounts'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to fetch live channel analytics and refresh DB cache'],
                     ],
                     'required' => ['account_id'],
                 ],
             ],
             [
                 'name' => 'get_video_analytics',
-                'description' => 'Get cached DB per-video analytics (views, likes, comments, SEO score, tags, 28-day trends) for a YouTube video.',
+                'description' => 'Get per-video analytics (views, likes, comments, SEO score, tags, 28-day trends) for a video/post (reads DB cache by default, or pass refresh=true to sync live).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
                         'account_id' => ['type' => 'integer', 'description' => 'SocialAccount ID'],
-                        'video_id' => ['type' => 'string', 'description' => 'YouTube video ID'],
+                        'video_id' => ['type' => 'string', 'description' => 'YouTube video ID or platform media ID'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to fetch live video analytics and refresh DB cache'],
                     ],
                     'required' => ['account_id', 'video_id'],
                 ],
@@ -167,13 +170,14 @@ class McpServerService
             ],
             [
                 'name' => 'get_best_posting_times',
-                'description' => 'Analyze historical post performance by day-of-week and hour-of-day to recommend the best posting times for a Brand, Channel, or Platform.',
+                'description' => 'Analyze historical post performance by day-of-week and hour-of-day to recommend the best posting times for a Brand, Channel, or Platform (reads DB cache by default, or pass refresh=true to sync live first).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
                         'brand_id' => ['type' => 'integer', 'description' => 'Optional SocialBrand ID from list_social_brands'],
                         'account_id' => ['type' => 'integer', 'description' => 'Optional SocialAccount ID from list_social_accounts'],
                         'platform' => ['type' => 'string', 'description' => 'Optional filter: youtube, instagram, facebook'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to refresh matching channels from live platform APIs before computing best posting times'],
                     ],
                 ],
             ],
@@ -476,11 +480,7 @@ class McpServerService
             'get_video_analytics' => $this->getVideoAnalytics($args),
             'list_content_planner' => $this->listContentPlanner($args, $limit),
             'list_drive_files' => $this->listDriveFiles($args),
-            'get_best_posting_times' => $this->growthService->getBestPostingTimes(
-                isset($args['brand_id']) ? (int) $args['brand_id'] : null,
-                isset($args['account_id']) ? (int) $args['account_id'] : null,
-                isset($args['platform']) ? (string) $args['platform'] : null,
-            ),
+            'get_best_posting_times' => $this->getBestPostingTimes($args),
             'create_content_plan' => $this->createContentPlan($args),
             'update_content_plan' => $this->updateContentPlan($args),
             'delete_content_plan' => $this->deleteContentPlan($args),
@@ -595,14 +595,27 @@ class McpServerService
     protected function getBrandAnalytics(array $args): array
     {
         $brand = SocialBrand::findOrFail((int) ($args['brand_id'] ?? 0));
+        $refresh = (bool) ($args['refresh'] ?? false);
         $accounts = $brand->accounts()->get();
 
         $channels = [];
         $totalFollowers = 0;
         $totalViews = 0;
         foreach ($accounts as $acc) {
-            $cache = is_array($acc->analytics_cache) ? $acc->analytics_cache : [];
-            $summary = $cache['summary'] ?? [];
+            if ($refresh) {
+                $live = $this->socialSync->getChannelAnalytics($acc, true);
+                $summary = $live['summary'] ?? [];
+                $topItems = $live['top_items'] ?? [];
+                $syncedAt = $live['synced_at'] ?? now()->toIso8601String();
+                $channelSource = $live['source'] ?? 'live';
+            } else {
+                $cache = is_array($acc->analytics_cache) ? $acc->analytics_cache : [];
+                $summary = $cache['summary'] ?? [];
+                $topItems = $cache['top_items'] ?? [];
+                $syncedAt = $acc->analytics_synced_at?->toIso8601String();
+                $channelSource = 'cache';
+            }
+
             $followers = (int) ($summary['followers_count'] ?? $acc->followers_count);
             $views = (int) ($summary['views_count'] ?? $acc->views_count);
             $totalFollowers += $followers;
@@ -613,16 +626,18 @@ class McpServerService
                 'platform' => $acc->platform,
                 'account_name' => $acc->account_name,
                 'handle' => $acc->handle,
+                'source' => $channelSource,
                 'followers_count' => $followers,
                 'views_count' => $views,
                 'engagement_rate' => $summary['engagement_rate'] ?? $acc->engagement_rate,
-                'synced_at' => $acc->analytics_synced_at?->toIso8601String(),
-                'top_items' => $cache['top_items'] ?? [],
+                'synced_at' => $syncedAt,
+                'top_items' => $topItems,
             ];
         }
 
         return [
             'brand' => ['id' => $brand->id, 'name' => $brand->name, 'niche' => $brand->niche],
+            'source' => $refresh ? 'live' : 'cache',
             'totals' => [
                 'channels_count' => count($channels),
                 'followers_count' => $totalFollowers,
@@ -651,7 +666,19 @@ class McpServerService
     protected function getChannelAnalytics(array $args): array
     {
         $accountId = (int) ($args['account_id'] ?? 0);
+        $refresh = (bool) ($args['refresh'] ?? false);
         $account = SocialAccount::findOrFail($accountId);
+
+        if ($refresh) {
+            $live = $this->socialSync->getChannelAnalytics($account, true);
+            unset($live['account']);
+
+            return array_merge($live, [
+                'account_id' => $account->id,
+                'account_name' => $account->account_name,
+                'handle' => $account->handle,
+            ]);
+        }
 
         if (is_array($account->analytics_cache)) {
             return array_merge($account->analytics_cache, [
@@ -667,7 +694,7 @@ class McpServerService
             'account_id' => $account->id,
             'account_name' => $account->account_name,
             'source' => 'cache',
-            'message' => 'No cached analytics yet. Open Channel Analytics or run social:sync first.',
+            'message' => 'No cached analytics yet. Pass refresh=true, open Channel Analytics, or run social:sync first.',
         ];
     }
 
@@ -675,7 +702,12 @@ class McpServerService
     {
         $accountId = (int) ($args['account_id'] ?? 0);
         $videoId = (string) ($args['video_id'] ?? '');
+        $refresh = (bool) ($args['refresh'] ?? false);
         $account = SocialAccount::findOrFail($accountId);
+
+        if ($refresh) {
+            return $this->socialSync->getMediaAnalytics($account, $videoId, true);
+        }
 
         $cached = SocialVideoAnalytic::where('social_account_id', $account->id)
             ->where('external_video_id', $videoId)
@@ -685,7 +717,7 @@ class McpServerService
             return [
                 'account_id' => $account->id,
                 'video_id' => $videoId,
-                'message' => 'No cached video analytics found yet. Open the video analytics page in LeadSetu once to cache it.',
+                'message' => 'No cached video analytics found yet. Pass refresh=true or open the video analytics page in LeadSetu once to cache it.',
             ];
         }
 
@@ -693,6 +725,36 @@ class McpServerService
             'source' => 'cache',
             'synced_at' => $cached->synced_at?->toIso8601String(),
         ]);
+    }
+
+    protected function getBestPostingTimes(array $args): array
+    {
+        $brandId = isset($args['brand_id']) ? (int) $args['brand_id'] : null;
+        $accountId = isset($args['account_id']) ? (int) $args['account_id'] : null;
+        $platform = isset($args['platform']) ? (string) $args['platform'] : null;
+        $refresh = (bool) ($args['refresh'] ?? false);
+
+        if ($refresh) {
+            $accountsQuery = SocialAccount::query();
+            if ($brandId) {
+                $accountsQuery->where('social_brand_id', $brandId);
+            }
+            if ($accountId) {
+                $accountsQuery->where('id', $accountId);
+            }
+            if ($platform && in_array($platform, SocialAccount::PLATFORMS, true)) {
+                $accountsQuery->where('platform', $platform);
+            }
+
+            foreach ($accountsQuery->get() as $acc) {
+                $this->socialSync->getChannelAnalytics($acc, true);
+            }
+        }
+
+        $result = $this->growthService->getBestPostingTimes($brandId, $accountId, $platform);
+        $result['refreshed'] = $refresh;
+
+        return $result;
     }
 
     protected function listContentPlanner(array $args, int $limit): array

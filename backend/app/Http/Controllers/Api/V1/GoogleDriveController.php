@@ -31,9 +31,28 @@ class GoogleDriveController extends Controller
 
         $conn = GoogleDriveConnection::query()->first();
 
+        $needsReconnect = false;
+        $reconnectReason = null;
+        if ($conn) {
+            if (! $conn->access_token) {
+                $needsReconnect = true;
+                $reconnectReason = 'Google Drive is not connected.';
+            } elseif ($conn->token_expires_at && $conn->token_expires_at->isPast()) {
+                try {
+                    $this->drive->ensureFreshToken($conn);
+                    $conn->refresh();
+                } catch (Throwable $e) {
+                    $needsReconnect = true;
+                    $reconnectReason = $e->getMessage();
+                }
+            }
+        }
+
         return response()->json([
             'data' => $conn ? [
                 'connected' => true,
+                'needs_reconnect' => $needsReconnect,
+                'reconnect_reason' => $reconnectReason,
                 'google_email' => $conn->google_email,
                 'default_folder_id' => $conn->default_folder_id,
                 'default_folder_name' => $conn->default_folder_name,
@@ -42,6 +61,8 @@ class GoogleDriveController extends Controller
                 'connected_at' => $conn->updated_at?->toIso8601String(),
             ] : [
                 'connected' => false,
+                'needs_reconnect' => false,
+                'reconnect_reason' => null,
                 'google_email' => null,
                 'default_folder_id' => null,
                 'default_folder_name' => null,

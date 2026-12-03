@@ -63,7 +63,12 @@ class SocialAccountController extends Controller implements HasMiddleware
         }
 
         return response()->json([
-            'data' => $query->latest()->get(),
+            'data' => $query->latest()->get()->map(function (SocialAccount $acc) {
+                $arr = $acc->toArray();
+                $arr['needs_reconnect'] = $acc->status === 'needs_reauth'
+                    || ($acc->token_expires_at && $acc->token_expires_at->isPast() && ! $acc->refresh_token);
+                return $arr;
+            }),
         ]);
     }
 

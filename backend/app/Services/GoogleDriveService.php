@@ -110,7 +110,11 @@ class GoogleDriveService
             throw new RuntimeException('Google Drive is not connected.');
         }
 
-        if ($conn->token_expires_at && $conn->token_expires_at->isPast() && $conn->refresh_token) {
+        if ($conn->token_expires_at && $conn->token_expires_at->isPast()) {
+            if (! $conn->refresh_token) {
+                throw new RuntimeException('Google Drive token expired. Please reconnect Google Drive.');
+            }
+
             $refreshResp = Http::asForm()->post('https://oauth2.googleapis.com/token', [
                 'client_id' => config('services.youtube.client_id'),
                 'client_secret' => config('services.youtube.client_secret'),

@@ -34,6 +34,9 @@ class SyncSocialAccountsCommand extends Command
             } catch (\Throwable $e) {
                 $failed++;
                 report($e);
+                if (preg_match('/expired|reconnect|re-auth|reauth|authorization|invalid_grant|token/i', $e->getMessage())) {
+                    $account->update(['status' => 'needs_reauth']);
+                }
                 $this->warn("Account #{$account->id} ({$account->platform}) failed: {$e->getMessage()}");
                 $notifications->notifyWorkspace(
                     (int) $account->workspace_id,

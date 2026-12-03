@@ -79,7 +79,11 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                 refresh: 1,
             }),
         onSuccess: (fresh) => {
+            setActionError('');
             qc.setQueryData(['social-drive-files', currentFolder.id, search, needsLockSetup], fresh);
+        },
+        onError: (err) => {
+            setActionError(err?.response?.data?.message || 'Failed to refresh from Google Drive.');
         },
     });
 
@@ -188,10 +192,12 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
 
     const handleConnect = async () => {
         setConnecting(true);
+        setActionError('');
         try {
             const { url } = await socialApi.getDriveOAuthUrl();
             window.location.href = url;
-        } finally {
+        } catch (err) {
+            setActionError(err?.response?.data?.message || 'Failed to start Google Drive OAuth.');
             setConnecting(false);
         }
     };
@@ -200,6 +206,17 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
     const filesSource = filesData?.source;
     const filesSyncedAt = filesData?.synced_at;
     const favorites = status?.favorite_folders ?? [];
+    const filesErrorMessage = filesError?.response?.data?.message || '';
+    const needsReconnect = Boolean(
+        status?.needs_reconnect ||
+        /reconnect|expired/i.test(actionError) ||
+        /reconnect|expired/i.test(filesErrorMessage)
+    );
+    const reconnectMessage =
+        status?.reconnect_reason ||
+        (/reconnect|expired/i.test(actionError) ? actionError : '') ||
+        (/reconnect|expired/i.test(filesErrorMessage) ? filesErrorMessage : '') ||
+        'Google Drive token expired. Please reconnect Google Drive.';
     const isFav = (id) => favorites.some((f) => f.id === id);
     const isDefault = (id) => status?.default_folder_id === id;
 
@@ -242,7 +259,13 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                 <div>
                     <div className="flex items-center gap-2">
-                        <span className="rounded bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">Connected</span>
+                        {needsReconnect ? (
+                            <span className="rounded bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                                Reconnect Required
+                            </span>
+                        ) : (
+                            <span className="rounded bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">Connected</span>
+                        )}
                         <span className="text-sm font-semibold text-gray-900">{status.google_email || 'Google Drive'}</span>
                         {filesSource && (
                             <span className={`rounded px-2 py-0.5 text-xs ${filesSource === 'live' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
@@ -289,6 +312,15 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                     >
                         {refreshMut.isPending ? 'Refreshing…' : 'Refresh from Drive'}
                     </button>
+                    {needsReconnect && (
+                        <button
+                            onClick={handleConnect}
+                            disabled={connecting}
+                            className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                        >
+                            {connecting ? 'Redirecting…' : 'Reconnect Google Drive'}
+                        </button>
+                    )}
                     {!isLocked && (
                         <>
                             <button
@@ -309,6 +341,23 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                     )}
                 </div>
             </div>
+
+            {needsReconnect && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
+                    <div>
+                        <div className="font-semibold">Google Drive Token Expired</div>
+                        <p className="mt-0.5 text-amber-800">{reconnectMessage}</p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleConnect}
+                        disabled={connecting}
+                        className="rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                        {connecting ? 'Redirecting to Google…' : 'Reconnect Google Drive'}
+                    </button>
+                </div>
+            )}
 
             {/* Favorite Folders Bar */}
             {!isLocked && (
