@@ -85,7 +85,7 @@ export default function CampaignDetail() {
                 )}
             </div>
 
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 <Stat label="Recipients" value={s.recipients} /><Stat label="Sent" value={s.sent} /><Stat label="Delivered" value={s.delivered} />
                 <Stat label="Opened" value={s.opened} /><Stat label="Clicked" value={s.clicked} /><Stat label="Failed" value={s.failed} />
             </div>

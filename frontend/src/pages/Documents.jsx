@@ -255,26 +255,28 @@ export function DocumentDetail({ kind }) {
                 </div>
             </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-6 print:border-0 print:p-0">
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6 print:border-0 print:p-0">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div><h1 className="text-2xl font-semibold">{isInvoice ? (seller?.country === 'IN' && d.tax_minor > 0 ? 'Tax Invoice' : 'Invoice') : 'Quote'}</h1>
+                    <div><h1 className="text-xl font-semibold sm:text-2xl">{isInvoice ? (seller?.country === 'IN' && d.tax_minor > 0 ? 'Tax Invoice' : 'Invoice') : 'Quote'}</h1>
                         <div className="text-sm">{d.number ?? 'DRAFT'}</div></div>
-                    <div className="text-right text-sm"><StatusBadge status={d.is_overdue ? 'overdue' : d.status} />
+                    <div className="text-left text-sm sm:text-right"><StatusBadge status={d.is_overdue ? 'overdue' : d.status} />
                         <div className="mt-1">Date: {d.issue_date ?? '—'}</div>
                         <div>{k.dateLabel}: {d[k.dateField] ?? '—'}</div>
                         {d.place_of_supply && d.country === 'IN' && <div>Place of supply: {d.place_of_supply}</div>}</div>
                 </div>
                 <div className="mt-6 grid gap-6 sm:grid-cols-2"><Address p={seller} title="From" /><Address p={buyer} title="Bill to" /></div>
 
-                <table className="mt-6 w-full text-sm">
-                    <thead className="border-b text-left"><tr><th className="py-2">Description</th>{d.country === 'IN' && <th>HSN/SAC</th>}<th className="text-right">Qty</th><th className="text-right">Price</th><th className="text-right">Disc</th><th className="text-right">Tax</th><th className="text-right">Amount</th></tr></thead>
-                    <tbody>{d.lines.map((l) => (
-                        <tr key={l.id} className="border-b last:border-0">
-                            <td className="py-2">{l.description}</td>{d.country === 'IN' && <td>{l.hsn_sac}</td>}
-                            <td className="text-right">{l.quantity}{l.unit ? ` ${l.unit}` : ''}</td><td className="text-right">{money(l.unit_price_minor)}</td>
-                            <td className="text-right">{l.discount_percent ? `${l.discount_percent}%` : ''}</td><td className="text-right">{l.tax_rate ? `${l.tax_rate}%` : ''}</td>
-                            <td className="text-right">{money(l.taxable_minor)}</td></tr>))}</tbody>
-                </table>
+                <div className="mt-6 overflow-x-auto">
+                    <table className="w-full min-w-[540px] text-sm">
+                        <thead className="border-b text-left"><tr><th className="py-2 pr-2">Description</th>{d.country === 'IN' && <th className="pr-2">HSN/SAC</th>}<th className="pr-2 text-right">Qty</th><th className="pr-2 text-right">Price</th><th className="pr-2 text-right">Disc</th><th className="pr-2 text-right">Tax</th><th className="text-right">Amount</th></tr></thead>
+                        <tbody>{d.lines.map((l) => (
+                            <tr key={l.id} className="border-b last:border-0">
+                                <td className="py-2 pr-2">{l.description}</td>{d.country === 'IN' && <td className="pr-2">{l.hsn_sac}</td>}
+                                <td className="pr-2 text-right whitespace-nowrap">{l.quantity}{l.unit ? ` ${l.unit}` : ''}</td><td className="pr-2 text-right whitespace-nowrap">{money(l.unit_price_minor)}</td>
+                                <td className="pr-2 text-right whitespace-nowrap">{l.discount_percent ? `${l.discount_percent}%` : ''}</td><td className="pr-2 text-right whitespace-nowrap">{l.tax_rate ? `${l.tax_rate}%` : ''}</td>
+                                <td className="text-right whitespace-nowrap">{money(l.taxable_minor)}</td></tr>))}</tbody>
+                    </table>
+                </div>
                 <dl className="ml-auto mt-4 w-full max-w-xs space-y-1 text-sm">
                     <div className="flex justify-between"><dt>Subtotal</dt><dd>{money(d.subtotal_minor)}</dd></div>
                     {d.discount_minor > 0 && <div className="flex justify-between"><dt>Discount</dt><dd>-{money(d.discount_minor)}</dd></div>}
@@ -293,7 +295,7 @@ export function DocumentDetail({ kind }) {
                 <section className="no-print">
                     <h2 className="mb-2 font-medium">Payments</h2>
                     <div className="rounded-xl border border-gray-200 bg-white shadow-sm">{d.payments.map((p) => (
-                        <div key={p.id} className="flex items-center justify-between border-b px-4 py-2 text-sm last:border-0">
+                        <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm last:border-0">
                             <span className={p.voided ? 'text-gray-400 line-through' : ''}>{p.paid_at} · {p.method.replace('_', ' ')} · {money(p.amount_minor)}{p.reference ? ` · ${p.reference}` : ''}</span>
                             {p.voided ? <span className="text-xs text-gray-500">voided: {p.void_reason}</span>
                                 : can('void_payments') && <Button variant="danger" onClick={() => setDialog({ voidPayment: p.id })}>Void</Button>}
@@ -336,7 +338,7 @@ function PaymentModal({ invoice, onClose, onDone }) {
             <form onSubmit={submit} className="space-y-3">
                 {error.fields.invoice && <p className="text-sm text-red-600">{error.fields.invoice}</p>}
                 <Field label="Amount" error={error.fields.amount_minor}><input className={inputClass} inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} /></Field>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field label="Date" error={error.fields.paid_at}><input className={inputClass} type="date" value={v.paid_at} onChange={(e) => setV({ ...v, paid_at: e.target.value })} /></Field>
                     <Field label="Method" error={error.fields.method}><select className={inputClass} value={v.method} onChange={(e) => setV({ ...v, method: e.target.value })}>
                         {['bank_transfer', 'upi', 'cash', 'card', 'cheque', 'other'].map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}</select></Field>
