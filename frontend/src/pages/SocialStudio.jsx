@@ -116,7 +116,7 @@ export default function SocialStudio() {
     const [brandFilter, setBrandFilter] = useState(() => localStorage.getItem('leadsetu_studio_brand') || '');
     const [brandModalOpen, setBrandModalOpen] = useState(false);
     const [editingBrand, setEditingBrand] = useState(null);
-    const [brandForm, setBrandForm] = useState({ name: '', niche: '', account_ids: [] });
+    const [brandForm, setBrandForm] = useState({ name: '', niche: '', made_for_kids: false, account_ids: [] });
     const [strategyAccount, setStrategyAccount] = useState(null);
     const [strategyForm, setStrategyForm] = useState(null);
     const [publishPrivacy, setPublishPrivacy] = useState({});
@@ -621,7 +621,7 @@ export default function SocialStudio() {
                                 <button
                                     onClick={() => {
                                         setEditingBrand(null);
-                                        setBrandForm({ name: '', niche: '', account_ids: [] });
+                                        setBrandForm({ name: '', niche: '', made_for_kids: false, account_ids: [] });
                                         setBrandModalOpen(true);
                                     }}
                                     className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
@@ -647,7 +647,14 @@ export default function SocialStudio() {
                                                     onClick={() => setBrandFilter(active ? '' : String(b.id))}
                                                     className="text-left"
                                                 >
-                                                    <div className="font-semibold text-sm text-gray-900">{b.name}</div>
+                                                    <div className="font-semibold text-sm text-gray-900">
+                                                        {b.name}
+                                                        {b.made_for_kids && (
+                                                            <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                                                Made for Kids
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     <div className="text-xs text-gray-500">
                                                         {b.niche || 'General'} · {b.channels_count} channel(s) · {(b.total_followers || 0).toLocaleString()} followers
                                                     </div>
@@ -668,6 +675,7 @@ export default function SocialStudio() {
                                                                 setBrandForm({
                                                                     name: b.name,
                                                                     niche: b.niche || '',
+                                                                    made_for_kids: Boolean(b.made_for_kids),
                                                                     account_ids: (b.accounts || []).map((a) => a.id),
                                                                 });
                                                                 setBrandModalOpen(true);
@@ -1439,6 +1447,20 @@ export default function SocialStudio() {
                                     className="w-full rounded-lg border px-3 py-2 text-sm"
                                 />
                             </div>
+                            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-gray-200 bg-gray-50 p-2.5 text-xs">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5"
+                                    checked={Boolean(brandForm.made_for_kids)}
+                                    onChange={(e) => setBrandForm({ ...brandForm, made_for_kids: e.target.checked })}
+                                />
+                                <span>
+                                    <span className="block font-medium text-gray-800">Made for Kids (YouTube COPPA)</span>
+                                    <span className="text-[11px] text-gray-500">
+                                        Sent as <code>selfDeclaredMadeForKids</code> on every YouTube upload &amp; sync (defaults to No).
+                                    </span>
+                                </span>
+                            </label>
                             <div>
                                 <label className="mb-1 block text-xs font-medium text-gray-700">
                                     Link Channels (YouTube, Instagram, Facebook)

@@ -48,6 +48,7 @@ class SocialBrandController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'niche' => ['nullable', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:1000'],
+            'made_for_kids' => ['sometimes', 'boolean'],
             'account_ids' => ['sometimes', 'array'],
             'account_ids.*' => [
                 'integer',
@@ -59,6 +60,7 @@ class SocialBrandController extends Controller
             'name' => $validated['name'],
             'niche' => $validated['niche'] ?? null,
             'description' => $validated['description'] ?? null,
+            'made_for_kids' => (bool) ($validated['made_for_kids'] ?? false),
         ]);
 
         if (! empty($validated['account_ids'])) {
@@ -82,6 +84,7 @@ class SocialBrandController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'niche' => ['nullable', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:1000'],
+            'made_for_kids' => ['sometimes', 'boolean'],
             'account_ids' => ['sometimes', 'array'],
             'account_ids.*' => [
                 'integer',
@@ -93,6 +96,7 @@ class SocialBrandController extends Controller
             'name' => $validated['name'] ?? $socialBrand->name,
             'niche' => array_key_exists('niche', $validated) ? $validated['niche'] : $socialBrand->niche,
             'description' => array_key_exists('description', $validated) ? $validated['description'] : $socialBrand->description,
+            'made_for_kids' => array_key_exists('made_for_kids', $validated) ? (bool) $validated['made_for_kids'] : $socialBrand->made_for_kids,
         ]);
 
         if (array_key_exists('account_ids', $validated)) {

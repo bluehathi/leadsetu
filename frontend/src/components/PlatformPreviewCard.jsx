@@ -14,10 +14,22 @@ export default function PlatformPreviewCard({ form, account }) {
         .filter(Boolean)
         .map((h) => (h.startsWith('#') ? h : `#${h}`));
 
+    const existingTags = new Set((description.match(/#[\p{L}\p{N}_]+/gu) || []).map((t) => t.toLowerCase()));
+    const missingHashtags = [];
+    const seenTags = new Set();
+    for (const h of hashtags) {
+        const lower = h.toLowerCase();
+        if (!existingTags.has(lower) && !seenTags.has(lower)) {
+            seenTags.add(lower);
+            missingHashtags.push(h);
+        }
+    }
+
+    const descriptionWithTags = [description, missingHashtags.join(' ')].filter(Boolean).join('\n\n');
+
     const combinedCaption = [
         form.title ? form.title.trim() : '',
-        description,
-        hashtags.join(' '),
+        descriptionWithTags,
     ]
         .filter(Boolean)
         .join('\n\n');
@@ -79,9 +91,9 @@ export default function PlatformPreviewCard({ form, account }) {
                                 </span>
                             )}
                         </div>
-                        {(description || hashtags.length > 0) && (
+                        {descriptionWithTags && (
                             <p className="whitespace-pre-line rounded-xl bg-gray-50 p-2.5 text-xs text-gray-700 line-clamp-4">
-                                {[description, hashtags.join(' ')].filter(Boolean).join('\n\n')}
+                                {descriptionWithTags}
                             </p>
                         )}
                         {tags.length > 0 && (

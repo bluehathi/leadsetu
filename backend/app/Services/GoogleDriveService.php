@@ -419,6 +419,7 @@ class GoogleDriveService
             throw new RuntimeException('No Google Drive video file is attached to this content.');
         }
 
+        $content->loadMissing('account.brand');
         $account = $content->account;
         if (! $account || $account->platform !== 'youtube') {
             throw new RuntimeException('Selected content must belong to a connected YouTube channel.');
@@ -450,11 +451,7 @@ class GoogleDriveService
             $fileSize = filesize($tempVideoPath);
             $mimeType = $content->drive_mime_type ?: 'video/mp4';
 
-            $description = (string) ($content->description ?? '');
-            if (is_array($content->hashtags) && count($content->hashtags) > 0) {
-                $tagsLine = implode(' ', array_map(fn ($h) => str_starts_with($h, '#') ? $h : "#{$h}", $content->hashtags));
-                $description = trim($description."\n\n".$tagsLine);
-            }
+            $description = $this->appendMissingHashtags((string) ($content->description ?? ''), $content->hashtags);
 
             // Step 1: Initiate YouTube resumable upload session.
             $initResp = Http::withToken($ytToken)
@@ -471,6 +468,7 @@ class GoogleDriveService
                     'status' => [
                         'privacyStatus' => in_array($privacyStatus, ['private', 'unlisted', 'public'], true) ? $privacyStatus : 'private',
                         'containsSyntheticMedia' => (bool) $content->contains_ai_content,
+                        'selfDeclaredMadeForKids' => (bool) ($account->brand?->made_for_kids ?? false),
                     ],
                 ]);
 
@@ -644,11 +642,10 @@ class GoogleDriveService
             'fileId' => $fileId,
         ]);
 
-        $caption = trim((string) ($content->title ? "{$content->title}\n\n" : '').(string) ($content->description ?? ''));
-        if (is_array($content->hashtags) && count($content->hashtags) > 0) {
-            $tagsLine = implode(' ', array_map(fn ($h) => str_starts_with($h, '#') ? $h : "#{$h}", $content->hashtags));
-            $caption = trim($caption."\n\n".$tagsLine);
-        }
+        $caption = $this->appendMissingHashtags(
+            trim((string) ($content->title ? "{$content->title}\n\n" : '').(string) ($content->description ?? '')),
+            $content->hashtags
+        );
 
         $isVideo = (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
         $containerParams = [
@@ -751,11 +748,10 @@ class GoogleDriveService
         }
 
         $version = config('services.instagram.graph_version', 'v21.0');
-        $message = trim((string) ($content->title ? "{$content->title}\n\n" : '').(string) ($content->description ?? ''));
-        if (is_array($content->hashtags) && count($content->hashtags) > 0) {
-            $tagsLine = implode(' ', array_map(fn ($h) => str_starts_with($h, '#') ? $h : "#{$h}", $content->hashtags));
-            $message = trim($message."\n\n".$tagsLine);
-        }
+        $message = $this->appendMissingHashtags(
+            trim((string) ($content->title ? "{$content->title}\n\n" : '').(string) ($content->description ?? '')),
+            $content->hashtags
+        );
 
         $fileId = $content->drive_file_id ?: $content->drive_thumbnail_file_id;
         $isVideo = (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
@@ -1308,7 +1304,7 @@ class GoogleDriveService
      */
     public function updateLiveYouTubeVideo(SocialContent $content, ?string $privacyStatus = null): SocialContent
     {
-        $content->loadMissing('account');
+        $content->loadMissing('account.brand');
         $account = $content->account;
         if (! $account || $account->platform !== 'youtube') {
             throw new RuntimeException('Selected content must belong to a connected YouTube channel.');
@@ -1345,13 +1341,7 @@ class GoogleDriveService
         $existingSnippet = $videoItem['snippet'] ?? [];
         $existingStatus = $videoItem['status'] ?? [];
 
-        $description = (string) ($content->description ?? '');
-        if (is_array($content->hashtags) && count($content->hashtags) > 0) {
-            $tagsLine = implode(' ', array_map(fn ($h) => str_starts_with($h, '#') ? $h : "#{$h}", $content->hashtags));
-            if ($tagsLine !== '' && ! str_contains($description, $tagsLine)) {
-                $description = trim($description."\n\n".$tagsLine);
-            }
-        }
+        $description = $this->appendMissingHashtags((string) ($content->description ?? ''), $content->hashtags);
 
         $snippet = [
             'title' => mb_substr((string) ($content->title ?: ($existingSnippet['title'] ?? 'Untitled')), 0, 100),
@@ -1371,10 +1361,10 @@ class GoogleDriveService
                 ? $privacyStatus
                 : ($existingStatus['privacyStatus'] ?? 'public'),
             'containsSyntheticMedia' => (bool) $content->contains_ai_content,
+            'selfDeclaredMadeForKids' => $account->brand
+                ? (bool) $account->brand->made_for_kids
+                : (bool) ($existingStatus['selfDeclaredMadeForKids'] ?? false),
         ];
-        if (array_key_exists('selfDeclaredMadeForKids', $existingStatus)) {
-            $statusPayload['selfDeclaredMadeForKids'] = (bool) $existingStatus['selfDeclaredMadeForKids'];
-        }
 
         $putResp = Http::withToken($ytToken)->put('https://www.googleapis.com/youtube/v3/videos?part=snippet,status', [
             'id' => $videoId,
@@ -1483,11 +1473,10 @@ class GoogleDriveService
             throw new RuntimeException('Facebook post ID not found in published_url.');
         }
 
-        $message = trim((string) ($content->title ? "{$content->title}\n\n" : '').(string) ($content->description ?? ''));
-        if (is_array($content->hashtags) && count($content->hashtags) > 0) {
-            $tagsLine = implode(' ', array_map(fn ($h) => str_starts_with($h, '#') ? $h : "#{$h}", $content->hashtags));
-            $message = trim($message."\n\n".$tagsLine);
-        }
+        $message = $this->appendMissingHashtags(
+            trim((string) ($content->title ? "{$content->title}\n\n" : '').(string) ($content->description ?? '')),
+            $content->hashtags
+        );
 
         $version = config('services.instagram.graph_version', 'v21.0');
         $resp = Http::post("https://graph.facebook.com/{$version}/{$postId}", [
@@ -1736,5 +1725,45 @@ class GoogleDriveService
         }
 
         return null;
+    }
+
+    /**
+     * Append only hashtags that are not already present in the text (case-insensitive).
+     */
+    protected function appendMissingHashtags(string $text, ?array $hashtags): string
+    {
+        $text = trim($text);
+        if (! is_array($hashtags) || count($hashtags) === 0) {
+            return $text;
+        }
+
+        preg_match_all('/#[\p{L}\p{N}_]+/u', $text, $matches);
+        $existing = array_flip(array_map('mb_strtolower', $matches[0] ?? []));
+
+        $missing = [];
+        $seen = [];
+        foreach ($hashtags as $raw) {
+            $tag = trim((string) $raw);
+            if ($tag === '') {
+                continue;
+            }
+            if (! str_starts_with($tag, '#')) {
+                $tag = "#{$tag}";
+            }
+            $lower = mb_strtolower($tag);
+            if (isset($existing[$lower]) || isset($seen[$lower])) {
+                continue;
+            }
+            $seen[$lower] = true;
+            $missing[] = $tag;
+        }
+
+        if (empty($missing)) {
+            return $text;
+        }
+
+        $tagsLine = implode(' ', $missing);
+
+        return $text === '' ? $tagsLine : trim($text."\n\n".$tagsLine);
     }
 }

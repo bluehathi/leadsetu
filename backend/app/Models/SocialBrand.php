@@ -14,6 +14,11 @@ class SocialBrand extends Model
         'name',
         'niche',
         'description',
+        'made_for_kids',
+    ];
+
+    protected $casts = [
+        'made_for_kids' => 'boolean',
     ];
 
     public function accounts(): HasMany
