@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { socialApi } from '../api/social';
 import YouTubeDeepAnalytics from '../components/YouTubeDeepAnalytics';
+import VideoRetentionCard from '../components/VideoRetentionCard';
 
 function formatDuration(seconds) {
     if (!seconds) return '—';
@@ -154,6 +155,13 @@ export default function VideoAnalytics() {
             </div>
 
             <YouTubeDeepAnalytics deep={deepAnalytics} />
+
+            <VideoRetentionCard
+                accountId={id}
+                videoId={videoId}
+                platform={account.platform}
+                durationSeconds={video.duration_seconds}
+            />
 
             <div className="grid gap-6 lg:grid-cols-2">
                 <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">

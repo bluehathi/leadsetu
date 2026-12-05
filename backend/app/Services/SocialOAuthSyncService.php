@@ -837,7 +837,7 @@ class SocialOAuthSyncService
         return $base;
     }
 
-    protected function parseIsoDurationSeconds(string $iso): int
+    public function parseIsoDurationSeconds(string $iso): int
     {
         if (! preg_match('/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/', $iso, $m)) {
             return 0;
@@ -1184,8 +1184,18 @@ class SocialOAuthSyncService
         $commentsCount = (int) ($post['comments_count'] ?? 0);
         $followers = max(1, (int) $account->followers_count);
 
-        // Fetch Instagram Insights (views, reach, saved, shares, total_interactions).
-        $insights = ['views' => 0, 'reach' => 0, 'saved' => 0, 'shares' => 0, 'total_interactions' => $likes + $commentsCount, 'plays' => 0];
+        // Fetch Instagram Insights (views, reach, saved, shares, total_interactions + Reels retention metrics).
+        $insights = [
+            'views' => 0,
+            'reach' => 0,
+            'saved' => 0,
+            'shares' => 0,
+            'total_interactions' => $likes + $commentsCount,
+            'plays' => 0,
+            'reels_skip_rate' => null,
+            'ig_reels_avg_watch_time' => null,
+            'ig_reels_video_view_total_time' => null,
+        ];
         $metricsList = 'views,reach,saved,shares,total_interactions';
 
         $insightsResp = Http::get("https://graph.facebook.com/{$version}/{$mediaId}/insights", [
@@ -1199,6 +1209,37 @@ class SocialOAuthSyncService
                 $val = $m['values'][0]['value'] ?? 0;
                 if ($name && array_key_exists($name, $insights)) {
                     $insights[$name] = (int) $val;
+                }
+            }
+        }
+
+        $productType = strtoupper((string) ($post['media_product_type'] ?? $post['media_type'] ?? ''));
+        if (in_array($productType, ['REELS', 'VIDEO'], true)) {
+            $reelMetricNames = ['reels_skip_rate', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time'];
+            $reelResp = Http::get("https://graph.facebook.com/{$version}/{$mediaId}/insights", [
+                'metric' => implode(',', $reelMetricNames),
+                'access_token' => $account->access_token,
+            ]);
+            if ($reelResp->successful()) {
+                foreach ($reelResp->json('data', []) as $m) {
+                    $name = $m['name'] ?? null;
+                    $val = $m['values'][0]['value'] ?? null;
+                    if ($name && array_key_exists($name, $insights) && $val !== null && is_numeric($val)) {
+                        $insights[$name] = (float) $val;
+                    }
+                }
+            } else {
+                foreach ($reelMetricNames as $metric) {
+                    $singleResp = Http::get("https://graph.facebook.com/{$version}/{$mediaId}/insights", [
+                        'metric' => $metric,
+                        'access_token' => $account->access_token,
+                    ]);
+                    if ($singleResp->successful()) {
+                        $val = $singleResp->json('data.0.values.0.value');
+                        if ($val !== null && is_numeric($val)) {
+                            $insights[$metric] = (float) $val;
+                        }
+                    }
                 }
             }
         }
@@ -1263,6 +1304,9 @@ class SocialOAuthSyncService
                 'comment_rate' => round(($commentsCount / max(1, $insights['reach'] ?: $followers)) * 100, 2),
                 'days_since_published' => $daysSince,
                 'views_per_day' => round(($insights['plays'] ?: $insights['reach']) / $daysSince, 1),
+                'reels_skip_rate' => $insights['reels_skip_rate'] !== null ? round((float) $insights['reels_skip_rate'], 2) : null,
+                'avg_watch_time_seconds' => $insights['ig_reels_avg_watch_time'] !== null ? round(((float) $insights['ig_reels_avg_watch_time']) / 1000, 2) : null,
+                'total_watch_time_seconds' => $insights['ig_reels_video_view_total_time'] !== null ? round(((float) $insights['ig_reels_video_view_total_time']) / 1000, 2) : null,
             ],
             'seo' => [
                 'score' => $seoScore,

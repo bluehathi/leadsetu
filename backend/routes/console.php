@@ -9,4 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('social:sync')->everyTenMinutes()->withoutOverlapping();
+Schedule::command('social:sync-retention')->hourly()->withoutOverlapping();
 Schedule::command('social:publish-scheduled')->everyMinute()->withoutOverlapping();

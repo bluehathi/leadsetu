@@ -23,6 +23,7 @@ class McpServerService
         protected GoogleDriveService $driveService,
         protected SocialGrowthService $growthService,
         protected ActivityLogService $audit,
+        protected VideoRetentionService $retentionService,
     ) {
     }
 
@@ -136,6 +137,19 @@ class McpServerService
                         'account_id' => ['type' => 'integer', 'description' => 'SocialAccount ID'],
                         'video_id' => ['type' => 'string', 'description' => 'YouTube video ID or platform media ID'],
                         'refresh' => ['type' => 'boolean', 'description' => 'Set true to fetch live video analytics and refresh DB cache'],
+                    ],
+                    'required' => ['account_id', 'video_id'],
+                ],
+            ],
+            [
+                'name' => 'get_video_retention',
+                'description' => 'Get audience retention data for a YouTube video (100-point second-by-second curve + top 3 biggest drop seconds) or Instagram Reel (reels_skip_rate, avg_watch_time, total_watch_time, completion_ratio). Reads DB cache by default, or pass refresh=true to sync live.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'account_id' => ['type' => 'integer', 'description' => 'SocialAccount ID'],
+                        'video_id' => ['type' => 'string', 'description' => 'YouTube video ID or Instagram media ID'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to fetch live retention from YouTube Analytics / Instagram Insights and refresh DB cache'],
                     ],
                     'required' => ['account_id', 'video_id'],
                 ],
@@ -273,6 +287,7 @@ class McpServerService
                             'name' => ['type' => 'string', 'description' => 'Brand name (e.g. Krishna Motivation)'],
                             'niche' => ['type' => 'string', 'description' => 'Optional brand niche'],
                             'description' => ['type' => 'string'],
+                            'made_for_kids' => ['type' => 'boolean', 'description' => 'YouTube COPPA setting for this brand (defaults to false)'],
                             'account_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Optional SocialAccount IDs to link to this brand'],
                         ],
                         'required' => ['name'],
@@ -478,6 +493,7 @@ class McpServerService
             'list_social_accounts' => $this->listSocialAccounts($args),
             'get_channel_analytics' => $this->getChannelAnalytics($args),
             'get_video_analytics' => $this->getVideoAnalytics($args),
+            'get_video_retention' => $this->getVideoRetention($args),
             'list_content_planner' => $this->listContentPlanner($args, $limit),
             'list_drive_files' => $this->listDriveFiles($args),
             'get_best_posting_times' => $this->getBestPostingTimes($args),
@@ -725,6 +741,16 @@ class McpServerService
             'source' => 'cache',
             'synced_at' => $cached->synced_at?->toIso8601String(),
         ]);
+    }
+
+    protected function getVideoRetention(array $args): array
+    {
+        $accountId = (int) ($args['account_id'] ?? 0);
+        $videoId = (string) ($args['video_id'] ?? '');
+        $refresh = (bool) ($args['refresh'] ?? false);
+        $account = SocialAccount::findOrFail($accountId);
+
+        return $this->retentionService->getVideoRetention($account, $videoId, $refresh);
     }
 
     protected function getBestPostingTimes(array $args): array
@@ -1088,6 +1114,7 @@ class McpServerService
             'name' => $name,
             'niche' => $args['niche'] ?? null,
             'description' => $args['description'] ?? null,
+            'made_for_kids' => (bool) ($args['made_for_kids'] ?? false),
         ]);
 
         if (! empty($args['account_ids']) && is_array($args['account_ids'])) {

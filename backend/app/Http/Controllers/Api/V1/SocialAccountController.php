@@ -11,6 +11,7 @@ use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
 use App\Services\SocialGrowthService;
 use App\Services\SocialOAuthSyncService;
+use App\Services\VideoRetentionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ class SocialAccountController extends Controller implements HasMiddleware
         protected SocialOAuthSyncService $oauthSync,
         protected GoogleDriveService $drive,
         protected ActivityLogService $audit,
+        protected VideoRetentionService $retention,
     ) {
     }
 
@@ -107,6 +109,24 @@ class SocialAccountController extends Controller implements HasMiddleware
         try {
             return response()->json([
                 'data' => $this->oauthSync->getMediaAnalytics($socialAccount, $videoId, $request->boolean('refresh')),
+            ]);
+        } catch (Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function videoRetention(Request $request, SocialAccount $socialAccount, string $videoId): JsonResponse
+    {
+        Gate::authorize('view', $socialAccount);
+
+        try {
+            return response()->json([
+                'data' => $this->retention->getVideoRetention(
+                    $socialAccount,
+                    $videoId,
+                    $request->boolean('refresh'),
+                    $request->integer('duration_seconds') ?: null,
+                ),
             ]);
         } catch (Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 422);
