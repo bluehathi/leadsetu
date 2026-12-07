@@ -89,6 +89,16 @@ class McpServerService
                 ],
             ],
             [
+                'name' => 'get_growth_overview',
+                'description' => 'Get overall Growth Studio summary across all channels (total accounts, YT/IG/FB breakdown, total followers, total views, avg SEO score, open ideas, scheduled & published counts).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'platform' => ['type' => 'string', 'description' => 'Optional filter: youtube, instagram, facebook'],
+                    ],
+                ],
+            ],
+            [
                 'name' => 'list_social_brands',
                 'description' => 'List Social Brands that group YouTube, Instagram, and Facebook channels together (e.g. Krishna Motivation).',
                 'inputSchema' => [
@@ -541,6 +551,7 @@ class McpServerService
             'list_contacts' => $this->listContacts($args, $limit),
             'list_companies' => $this->listCompanies($args, $limit),
             'list_invoices' => $this->listInvoices($args, $limit),
+            'get_growth_overview' => $this->growthService->overview(isset($args['platform']) ? (string) $args['platform'] : null),
             'list_social_brands' => $this->listSocialBrands(),
             'get_brand_analytics' => $this->getBrandAnalytics($args),
             'list_social_accounts' => $this->listSocialAccounts($args),
@@ -679,12 +690,16 @@ class McpServerService
                 $live = $this->socialSync->getChannelAnalytics($acc, true);
                 $summary = $live['summary'] ?? [];
                 $topItems = $live['top_items'] ?? [];
+                $recentItems = $live['recent_items'] ?? [];
+                $deepAnalytics = $live['deep_analytics'] ?? null;
                 $syncedAt = $live['synced_at'] ?? now()->toIso8601String();
                 $channelSource = $live['source'] ?? 'live';
             } else {
                 $cache = is_array($acc->analytics_cache) ? $acc->analytics_cache : [];
                 $summary = $cache['summary'] ?? [];
                 $topItems = $cache['top_items'] ?? [];
+                $recentItems = $cache['recent_items'] ?? [];
+                $deepAnalytics = $cache['deep_analytics'] ?? null;
                 $syncedAt = $acc->analytics_synced_at?->toIso8601String();
                 $channelSource = 'cache';
             }
@@ -704,7 +719,9 @@ class McpServerService
                 'views_count' => $views,
                 'engagement_rate' => $summary['engagement_rate'] ?? $acc->engagement_rate,
                 'synced_at' => $syncedAt,
+                'deep_analytics' => $deepAnalytics,
                 'top_items' => $topItems,
+                'recent_items' => $recentItems,
             ];
         }
 
@@ -873,7 +890,7 @@ class McpServerService
             ->offset(($page - 1) * $limit)
             ->limit($limit)
             ->get([
-                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'youtube_video_id', 'instagram_media_id', 'published_url',
+                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'youtube_video_id', 'instagram_media_id', 'published_url',
             ])
             ->map(function (SocialContent $item) use ($tz) {
                 $arr = $item->toArray();

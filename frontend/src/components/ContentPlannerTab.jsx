@@ -1342,6 +1342,33 @@ export default function ContentPlannerTab({
                                                 ⚠ Comment error: {item.first_comment_error}
                                             </div>
                                         )}
+                                        {item.platform === 'youtube' && item.status === 'published' && item.drive_thumbnail_file_id && (
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                                                {item.thumbnail_status === 'uploaded' && (
+                                                    <span className="rounded bg-green-50 px-2 py-0.5 font-medium text-green-700">
+                                                        🖼️ Thumbnail uploaded ✓
+                                                    </span>
+                                                )}
+                                                {item.thumbnail_status === 'ignored_on_short' && (
+                                                    <span
+                                                        className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800"
+                                                        title="YouTube API accepted the thumbnail, but YouTube Shorts only displays a video frame."
+                                                    >
+                                                        🖼️ Thumb sent (Shorts use video frame)
+                                                    </span>
+                                                )}
+                                                {item.thumbnail_status === 'failed' && (
+                                                    <span className="rounded bg-red-50 px-2 py-0.5 font-medium text-red-700">
+                                                        ⚠ Thumbnail failed: {item.thumbnail_error || 'Upload error'}
+                                                    </span>
+                                                )}
+                                                {!item.thumbnail_status && (
+                                                    <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-600">
+                                                        🖼️ Thumbnail status not recorded
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2">

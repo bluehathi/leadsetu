@@ -501,6 +501,9 @@ class GoogleDriveService
             }
 
             $youtubeVideoId = $uploadResp->json('id');
+            $thumbStatus = null;
+            $thumbError = null;
+            $thumbSyncedAt = null;
 
             // Step 3: Optionally upload custom thumbnail if attached from Drive.
             if ($youtubeVideoId && $content->drive_thumbnail_file_id) {
@@ -527,6 +530,8 @@ class GoogleDriveService
                     }
                     if (! $thumbSetResp->successful()) {
                         $thumbErr = $thumbSetResp->json('error.message') ?: ('HTTP ' . $thumbSetResp->status());
+                        $thumbStatus = 'failed';
+                        $thumbError = $thumbErr;
                         \Illuminate\Support\Facades\Log::warning("YouTube thumbnail upload failed for content #{$content->id} ({$youtubeVideoId}): {$thumbErr}");
                         app(NotificationService::class)->notifyWorkspace(
                             (int) $content->workspace_id,
@@ -538,8 +543,13 @@ class GoogleDriveService
                             '/social?tab=content',
                             ['social_content_id' => $content->id, 'youtube_video_id' => $youtubeVideoId]
                         );
+                    } else {
+                        $thumbStatus = $content->content_type === 'short' ? 'ignored_on_short' : 'uploaded';
+                        $thumbSyncedAt = now();
                     }
                 } else {
+                    $thumbStatus = 'failed';
+                    $thumbError = 'Failed to download thumbnail from Google Drive.';
                     \Illuminate\Support\Facades\Log::warning("Failed to download Drive thumbnail {$content->drive_thumbnail_file_id} for content #{$content->id}");
                 }
             }
@@ -548,6 +558,9 @@ class GoogleDriveService
                 'youtube_video_id' => $youtubeVideoId,
                 'status' => 'published',
                 'published_at' => now(),
+                'thumbnail_status' => $thumbStatus,
+                'thumbnail_error' => $thumbError,
+                'thumbnail_synced_at' => $thumbSyncedAt,
             ])->save();
 
             $this->tryPostFirstComment($content);
@@ -1427,6 +1440,10 @@ class GoogleDriveService
                 ]);
 
             if (! $thumbDownload->successful() || ! file_exists($tempThumbPath) || filesize($tempThumbPath) === 0) {
+                $content->forceFill([
+                    'thumbnail_status' => 'failed',
+                    'thumbnail_error' => 'Failed to download thumbnail image from Google Drive.',
+                ])->save();
                 if ($strict) {
                     throw new RuntimeException('Failed to download thumbnail image from Google Drive.');
                 }
@@ -1449,9 +1466,23 @@ class GoogleDriveService
                 }
             }
 
-            if ($strict && ! $resp->successful()) {
-                throw new RuntimeException($resp->json('error.message') ?: 'Failed to update YouTube thumbnail.');
+            if (! $resp->successful()) {
+                $err = $resp->json('error.message') ?: 'Failed to update YouTube thumbnail.';
+                $content->forceFill([
+                    'thumbnail_status' => 'failed',
+                    'thumbnail_error' => $err,
+                ])->save();
+                if ($strict) {
+                    throw new RuntimeException($err);
+                }
+                return;
             }
+
+            $content->forceFill([
+                'thumbnail_status' => $content->content_type === 'short' ? 'ignored_on_short' : 'uploaded',
+                'thumbnail_error' => null,
+                'thumbnail_synced_at' => now(),
+            ])->save();
         } finally {
             if ($tempThumbPath && file_exists($tempThumbPath)) {
                 @unlink($tempThumbPath);

@@ -45,10 +45,23 @@ export default function YouTubeDeepAnalytics({ deep, showSubscribers = false }) 
     return (
         <div className="space-y-4">
             {totals && (
-                <div className={`grid grid-cols-2 gap-3 ${showSubscribers ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+                <div className={`grid grid-cols-2 gap-3 ${showSubscribers ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
                     <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                         <div className="text-xs text-gray-500">Views (Last 28d)</div>
                         <div className="mt-1 text-xl font-bold">{totals.views.toLocaleString()}</div>
+                    </div>
+                    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                        <div className="text-xs text-gray-500">Stayed to Watch</div>
+                        <div className="mt-1 text-xl font-bold text-indigo-700">
+                            {totals.stayed_to_watch_rate !== null && totals.stayed_to_watch_rate !== undefined
+                                ? `${totals.stayed_to_watch_rate}%`
+                                : '—'}
+                        </div>
+                        {totals.engaged_views !== null && totals.engaged_views !== undefined && (
+                            <div className="text-xs text-gray-400">
+                                {totals.engaged_views.toLocaleString()} engaged · {totals.swiped_away_rate}% swiped
+                            </div>
+                        )}
                     </div>
                     <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                         <div className="text-xs text-gray-500">Watch Time (Last 28d)</div>

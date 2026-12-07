@@ -503,11 +503,48 @@ class SocialOAuthSyncService
                 'analytics_synced_at' => $now,
             ])->save();
 
+            $this->syncContentMetricsFromItems($account, $result['recent_items'] ?? []);
+
             $result['synced_at'] = $now->toIso8601String();
             $result['account'] = $account->fresh();
         }
 
         return $result;
+    }
+
+    /**
+     * Sync live views, likes, and comments from channel recent_items onto matching SocialContent rows.
+     */
+    protected function syncContentMetricsFromItems(SocialAccount $account, array $items): void
+    {
+        if (empty($items) || ! in_array($account->platform, ['youtube', 'instagram'], true)) {
+            return;
+        }
+
+        $column = $account->platform === 'youtube' ? 'youtube_video_id' : 'instagram_media_id';
+        $byId = collect($items)->filter(fn ($i) => ! empty($i['id']))->keyBy(fn ($i) => (string) $i['id']);
+        if ($byId->isEmpty()) {
+            return;
+        }
+
+        \App\Models\SocialContent::withoutGlobalScopes()
+            ->where('social_account_id', $account->id)
+            ->whereIn($column, $byId->keys()->all())
+            ->get()
+            ->each(function (\App\Models\SocialContent $content) use ($column, $byId) {
+                $item = $byId->get((string) $content->{$column});
+                if (! $item) {
+                    return;
+                }
+                $updates = [
+                    'likes_count' => (int) ($item['likes'] ?? $content->likes_count),
+                    'comments_count' => (int) ($item['comments'] ?? $content->comments_count),
+                ];
+                if (array_key_exists('views', $item) && $item['views'] !== null) {
+                    $updates['views_count'] = (int) $item['views'];
+                }
+                $content->forceFill($updates)->save();
+            });
     }
 
     protected function getYouTubeAnalytics(SocialAccount $account, array $base): array
@@ -650,14 +687,19 @@ class SocialOAuthSyncService
         $endDate = now()->toDateString();
         $startDate = now()->subDays(27)->toDateString();
 
+        $baseMetrics = $videoId
+            ? 'views,estimatedMinutesWatched,averageViewDuration,likes,comments'
+            : 'views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost';
+        $metricsWithEngaged = $videoId
+            ? 'views,engagedViews,estimatedMinutesWatched,averageViewDuration,likes,comments'
+            : 'views,engagedViews,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost';
+
         $dailyParams = [
             'ids' => 'channel==MINE',
             'startDate' => $startDate,
             'endDate' => $endDate,
             'dimensions' => 'day',
-            'metrics' => $videoId
-                ? 'views,estimatedMinutesWatched,averageViewDuration,likes,comments'
-                : 'views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost',
+            'metrics' => $metricsWithEngaged,
             'sort' => 'day',
         ];
         if ($videoId) {
@@ -665,6 +707,12 @@ class SocialOAuthSyncService
         }
 
         $dailyResp = Http::withToken($accessToken)->get('https://youtubeanalytics.googleapis.com/v2/reports', $dailyParams);
+
+        if ($dailyResp->status() === 400) {
+            // Fallback in case engagedViews is not supported for a specific query.
+            $dailyParams['metrics'] = $baseMetrics;
+            $dailyResp = Http::withToken($accessToken)->get('https://youtubeanalytics.googleapis.com/v2/reports', $dailyParams);
+        }
 
         if ($dailyResp->status() === 401 || $dailyResp->status() === 403) {
             $apiReason = $dailyResp->json('error.errors.0.reason');
@@ -691,8 +739,20 @@ class SocialOAuthSyncService
             ];
         }
 
+        $headers = collect($dailyResp->json('columnHeaders', []))->pluck('name')->values()->all();
+        $idx = fn (string $col) => array_search($col, $headers, true);
+        $dayIdx = $idx('day');
+        $viewsIdx = $idx('views');
+        $engagedIdx = $idx('engagedViews');
+        $minsIdx = $idx('estimatedMinutesWatched');
+        $avgDurIdx = $idx('averageViewDuration');
+        $subsGainIdx = $idx('subscribersGained');
+        $subsLossIdx = $idx('subscribersLost');
+
         $dailyRows = [];
         $sumViews = 0;
+        $sumEngagedViews = 0;
+        $hasEngaged = $engagedIdx !== false;
         $sumMinutes = 0;
         $avgDurSum = 0;
         $avgDurCount = 0;
@@ -700,27 +760,35 @@ class SocialOAuthSyncService
         $subsLost = 0;
 
         foreach ($dailyResp->json('rows', []) as $row) {
-            $views = (int) ($row[1] ?? 0);
-            $mins = (int) ($row[2] ?? 0);
-            $avgDur = (int) ($row[3] ?? 0);
+            $views = $viewsIdx !== false ? (int) ($row[$viewsIdx] ?? 0) : 0;
+            $engaged = $hasEngaged ? (int) ($row[$engagedIdx] ?? 0) : 0;
+            $mins = $minsIdx !== false ? (int) ($row[$minsIdx] ?? 0) : 0;
+            $avgDur = $avgDurIdx !== false ? (int) ($row[$avgDurIdx] ?? 0) : 0;
             $sumViews += $views;
+            $sumEngagedViews += $engaged;
             $sumMinutes += $mins;
             if ($avgDur > 0) {
                 $avgDurSum += $avgDur;
                 $avgDurCount++;
             }
             if (! $videoId) {
-                $subsGained += (int) ($row[4] ?? 0);
-                $subsLost += (int) ($row[5] ?? 0);
+                $subsGained += $subsGainIdx !== false ? (int) ($row[$subsGainIdx] ?? 0) : 0;
+                $subsLost += $subsLossIdx !== false ? (int) ($row[$subsLossIdx] ?? 0) : 0;
             }
 
             $dailyRows[] = [
-                'date' => (string) ($row[0] ?? ''),
+                'date' => $dayIdx !== false ? (string) ($row[$dayIdx] ?? '') : '',
                 'views' => $views,
+                'engaged_views' => $hasEngaged ? $engaged : null,
                 'watch_minutes' => $mins,
                 'avg_view_duration' => $avgDur,
             ];
         }
+
+        $stayedRate = ($hasEngaged && $sumViews > 0)
+            ? min(100.0, round(($sumEngagedViews / $sumViews) * 100, 1))
+            : null;
+        $swipedRate = $stayedRate !== null ? max(0.0, round(100 - $stayedRate, 1)) : null;
 
         $trafficParams = [
             'ids' => 'channel==MINE',
@@ -753,6 +821,9 @@ class SocialOAuthSyncService
             'daily' => $dailyRows,
             'totals' => [
                 'views' => $sumViews,
+                'engaged_views' => $hasEngaged ? $sumEngagedViews : null,
+                'stayed_to_watch_rate' => $stayedRate,
+                'swiped_away_rate' => $swipedRate,
                 'watch_hours' => round($sumMinutes / 60, 1),
                 'watch_minutes' => $sumMinutes,
                 'avg_view_duration_seconds' => $avgDurCount > 0 ? (int) round($avgDurSum / $avgDurCount) : 0,
@@ -804,7 +875,10 @@ class SocialOAuthSyncService
                     $insightMap[$m['name']] = (int) ($m['values'][0]['value'] ?? 0);
                 }
             }
-            $views = $insightMap['views'] ?? ($insightMap['plays'] ?? ($insightMap['reach'] ?? 0));
+            $views = $insightMap['views'] ?? ($insightMap['plays'] ?? ($insightMap['reach'] ?? null));
+            if ($views === 0 && ($likes + $comments) > 0) {
+                $views = null;
+            }
 
             $items[] = [
                 'id' => $post['id'],
@@ -816,19 +890,21 @@ class SocialOAuthSyncService
                 'views' => $views,
                 'likes' => $likes,
                 'comments' => $comments,
-                'engagement_rate' => round((($likes + $comments) / max(1, $views ?: $followers)) * 100, 2),
+                'engagement_rate' => round((($likes + $comments) / max(1, ($views ?? 0) ?: $followers)) * 100, 2),
                 'url' => $post['permalink'] ?? null,
             ];
         }
 
-        $totalViews = max(array_sum(array_column($items, 'views')), array_sum($videoViewsById ?? []));
+        $knownViews = array_values(array_filter(array_column($items, 'views'), fn ($v) => $v !== null));
+        $totalViews = max(array_sum($knownViews), array_sum($videoViewsById ?? []));
         $count = count($items);
+        $knownViewsCount = count($knownViews);
         $base['summary']['views_count'] = $totalViews;
         $base['summary']['recent_videos_count'] = $count;
         $base['summary']['recent_total_views'] = $totalViews;
         $base['summary']['recent_total_likes'] = array_sum(array_column($items, 'likes'));
         $base['summary']['recent_total_comments'] = array_sum(array_column($items, 'comments'));
-        $base['summary']['avg_views_per_video'] = $count > 0 ? (int) round($totalViews / $count) : 0;
+        $base['summary']['avg_views_per_video'] = $knownViewsCount > 0 ? (int) round($totalViews / $knownViewsCount) : 0;
         $sortedByViews = $items;
         usort($sortedByViews, fn ($a, $b) => ($b['views'] ?: ($b['likes'] + $b['comments'])) <=> ($a['views'] ?: ($a['likes'] + $a['comments'])));
         $base['top_items'] = array_slice($sortedByViews, 0, 5);

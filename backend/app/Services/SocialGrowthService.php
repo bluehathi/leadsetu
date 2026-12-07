@@ -605,7 +605,7 @@ class SocialGrowthService
         $seen = [];
 
         foreach ($accounts as $acc) {
-            $recent = $acc->analytics_cache['recent_videos'] ?? [];
+            $recent = $acc->analytics_cache['recent_items'] ?? ($acc->analytics_cache['recent_videos'] ?? []);
             foreach ($recent as $v) {
                 $pub = $v['published_at'] ?? null;
                 if (! $pub) {
@@ -616,10 +616,16 @@ class SocialGrowthService
                     continue;
                 }
                 $seen[$key] = true;
+                $engagement = (int) ($v['likes'] ?? 0) + (int) ($v['comments'] ?? 0) * 2;
+                $rawViews = array_key_exists('views', $v) && $v['views'] !== null ? (int) $v['views'] : null;
+                // If engagement > 0 but views is 0, views data was missing from the API response.
+                if ($rawViews === 0 && $engagement > 0) {
+                    $rawViews = null;
+                }
                 $samples[] = [
                     'published_at' => $pub,
-                    'views' => (int) ($v['views'] ?? 0),
-                    'engagement' => (int) ($v['likes'] ?? 0) + (int) ($v['comments'] ?? 0) * 2,
+                    'views' => $rawViews,
+                    'engagement' => $engagement,
                 ];
             }
         }
@@ -636,10 +642,16 @@ class SocialGrowthService
                 continue;
             }
             $seen[$key] = true;
+            $engagement = (int) $c->likes_count + (int) $c->comments_count * 2;
+            $rawViews = $c->views_count !== null ? (int) $c->views_count : null;
+            if ($rawViews === 0) {
+                // Content Planner rows often don't have synced views_count unless fetched via analytics.
+                $rawViews = null;
+            }
             $samples[] = [
                 'published_at' => $c->published_at->toIso8601String(),
-                'views' => (int) $c->views_count,
-                'engagement' => (int) $c->likes_count + (int) $c->comments_count * 2,
+                'views' => $rawViews,
+                'engagement' => $engagement,
             ];
         }
 
@@ -655,6 +667,7 @@ class SocialGrowthService
                         'time_label' => (string) $time,
                         'label' => strtoupper($acc->platform)." {$time}",
                         'avg_views' => 0,
+                        'median_views' => 0,
                         'sample_size' => 0,
                     ];
                 }
@@ -687,38 +700,82 @@ class SocialGrowthService
             $hr = (int) $dt->hour;
             $slotKey = "{$dIdx}_{$hr}";
 
-            $byDay[$dIdx] ??= ['day_index' => $dIdx, 'day' => $dayNames[$dIdx], 'count' => 0, 'views' => 0, 'engagement' => 0];
+            $byDay[$dIdx] ??= ['day_index' => $dIdx, 'day' => $dayNames[$dIdx], 'count' => 0, 'views' => 0, 'engagement' => 0, 'views_list' => [], 'engagement_list' => []];
             $byDay[$dIdx]['count']++;
-            $byDay[$dIdx]['views'] += $s['views'];
             $byDay[$dIdx]['engagement'] += $s['engagement'];
+            $byDay[$dIdx]['engagement_list'][] = $s['engagement'];
+            if ($s['views'] !== null) {
+                $byDay[$dIdx]['views'] += $s['views'];
+                $byDay[$dIdx]['views_list'][] = $s['views'];
+            }
 
-            $byHour[$hr] ??= ['hour' => $hr, 'time_label' => sprintf('%02d:00', $hr), 'count' => 0, 'views' => 0, 'engagement' => 0];
+            $byHour[$hr] ??= ['hour' => $hr, 'time_label' => sprintf('%02d:00', $hr), 'count' => 0, 'views' => 0, 'engagement' => 0, 'views_list' => [], 'engagement_list' => []];
             $byHour[$hr]['count']++;
-            $byHour[$hr]['views'] += $s['views'];
             $byHour[$hr]['engagement'] += $s['engagement'];
+            $byHour[$hr]['engagement_list'][] = $s['engagement'];
+            if ($s['views'] !== null) {
+                $byHour[$hr]['views'] += $s['views'];
+                $byHour[$hr]['views_list'][] = $s['views'];
+            }
 
-            $bySlot[$slotKey] ??= ['day_index' => $dIdx, 'day' => $dayNames[$dIdx], 'hour' => $hr, 'time_label' => sprintf('%02d:00', $hr), 'count' => 0, 'views' => 0, 'engagement' => 0];
+            $bySlot[$slotKey] ??= ['day_index' => $dIdx, 'day' => $dayNames[$dIdx], 'hour' => $hr, 'time_label' => sprintf('%02d:00', $hr), 'count' => 0, 'views' => 0, 'engagement' => 0, 'views_list' => [], 'engagement_list' => []];
             $bySlot[$slotKey]['count']++;
-            $bySlot[$slotKey]['views'] += $s['views'];
             $bySlot[$slotKey]['engagement'] += $s['engagement'];
+            $bySlot[$slotKey]['engagement_list'][] = $s['engagement'];
+            if ($s['views'] !== null) {
+                $bySlot[$slotKey]['views'] += $s['views'];
+                $bySlot[$slotKey]['views_list'][] = $s['views'];
+            }
         }
 
-        $finalize = fn (array $row) => array_merge($row, [
-            'avg_views' => $row['count'] > 0 ? (int) round($row['views'] / $row['count']) : 0,
-            'avg_engagement' => $row['count'] > 0 ? (int) round($row['engagement'] / $row['count']) : 0,
-            'sample_size' => $row['count'],
-        ]);
+        $median = function (array $vals): ?int {
+            if (empty($vals)) {
+                return null;
+            }
+            sort($vals);
+            $n = count($vals);
+            $mid = intdiv($n, 2);
 
-        $dayStats = collect($byDay)->map($finalize)->sortByDesc('avg_views')->values()->all();
-        $hourStats = collect($byHour)->map($finalize)->sortByDesc('avg_views')->values()->all();
+            return $n % 2 === 1
+                ? (int) $vals[$mid]
+                : (int) round(($vals[$mid - 1] + $vals[$mid]) / 2);
+        };
+
+        $finalize = function (array $row) use ($median): array {
+            $viewsList = $row['views_list'];
+            $engList = $row['engagement_list'];
+            unset($row['views_list'], $row['engagement_list']);
+
+            $viewsCount = count($viewsList);
+            $medianViews = $median($viewsList);
+            $meanViews = $viewsCount > 0 ? (int) round($row['views'] / $viewsCount) : null;
+            $medianEng = $median($engList) ?? 0;
+
+            return array_merge($row, [
+                'median_views' => $medianViews,
+                'mean_views' => $meanViews,
+                'avg_views' => $medianViews,
+                'median_engagement' => $medianEng,
+                'avg_engagement' => $medianEng,
+                'views_sample_size' => $viewsCount,
+                'sample_size' => $row['count'],
+            ]);
+        };
+
+        $sortByPerf = fn (array $a, array $b) => ($b['median_views'] ?? -1) <=> ($a['median_views'] ?? -1)
+            ?: $b['median_engagement'] <=> $a['median_engagement'];
+
+        $dayStats = collect($byDay)->map($finalize)->sort($sortByPerf)->values()->all();
+        $hourStats = collect($byHour)->map($finalize)->sort($sortByPerf)->values()->all();
         $topSlots = collect($bySlot)->map(function ($row) use ($finalize) {
             $f = $finalize($row);
             $f['label'] = "{$f['day']} {$f['time_label']}";
             return $f;
-        })->sortByDesc('avg_views')->take(5)->values()->all();
+        })->sort($sortByPerf)->take(5)->values()->all();
 
         return [
             'source' => 'historical_analytics',
+            'metric' => 'median',
             'timezone' => $displayTimezone,
             'sample_size' => count($samples),
             'top_slots' => $topSlots,
