@@ -7,6 +7,7 @@ use App\Models\SocialCompetitor;
 use App\Models\SocialContent;
 use App\Models\SocialIdea;
 use App\Models\SocialKeyword;
+use App\Models\Workspace;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 

@@ -46,7 +46,10 @@ export const socialApi = {
     deleteKeyword: (id) => api.delete(`/social/keywords/${id}`),
 
     listCompetitors: (params) => api.get('/social/competitors', { params }).then((r) => r.data.data),
+    getCompetitor: (id, refresh = false) =>
+        api.get(`/social/competitors/${id}`, { params: refresh ? { refresh: 1 } : {} }).then((r) => r.data.data),
     createCompetitor: (payload) => api.post('/social/competitors', payload).then((r) => r.data.data),
+    syncCompetitor: (id) => api.post(`/social/competitors/${id}/sync`).then((r) => r.data.data),
     deleteCompetitor: (id) => api.delete(`/social/competitors/${id}`),
 
     listIdeas: (params) => api.get('/social/ideas', { params }).then((r) => r.data.data),

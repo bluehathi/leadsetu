@@ -142,13 +142,18 @@ export default function SocialStudio() {
     const [kwInput, setKwInput] = useState({ keyword: '', platform: 'youtube' });
     const [compForm, setCompForm] = useState({
         platform: 'youtube',
-        channel_name: '',
         handle: '',
+        channel_name: '',
+        social_brand_id: '',
+        social_account_id: '',
+        auto_fetch: true,
         followers_count: 0,
         avg_views: 0,
         engagement_rate: 0,
         top_video_title: '',
     });
+    const [compError, setCompError] = useState('');
+    const [expandedCompId, setExpandedCompId] = useState(null);
 
     const invalidateAll = () => {
         qc.invalidateQueries({ queryKey: ['social-overview'] });
@@ -348,17 +353,41 @@ export default function SocialStudio() {
     });
 
     const createCompMut = useMutation({
-        mutationFn: socialApi.createCompetitor,
+        mutationFn: (payload) =>
+            socialApi.createCompetitor({
+                ...payload,
+                social_brand_id: payload.social_brand_id ? Number(payload.social_brand_id) : null,
+                social_account_id: payload.social_account_id ? Number(payload.social_account_id) : null,
+            }),
         onSuccess: () => {
+            setCompError('');
             setCompForm({
                 platform: 'youtube',
-                channel_name: '',
                 handle: '',
+                channel_name: '',
+                social_brand_id: '',
+                social_account_id: '',
+                auto_fetch: true,
                 followers_count: 0,
                 avg_views: 0,
                 engagement_rate: 0,
                 top_video_title: '',
             });
+            invalidateAll();
+        },
+        onError: (err) => {
+            setCompError(err?.response?.data?.message || 'Unable to track competitor.');
+        },
+    });
+
+    const syncCompMut = useMutation({
+        mutationFn: socialApi.syncCompetitor,
+        onSuccess: () => {
+            setCompError('');
+            invalidateAll();
+        },
+        onError: (err) => {
+            setCompError(err?.response?.data?.message || 'Failed to refresh competitor.');
             invalidateAll();
         },
     });
@@ -1210,70 +1239,141 @@ export default function SocialStudio() {
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
+                                setCompError('');
                                 createCompMut.mutate(compForm);
                             }}
-                            className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
+                            className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm self-start"
                         >
                             <div>
                                 <h2 className="text-sm font-semibold text-gray-900">Track Competitor</h2>
-                                <p className="text-xs text-gray-500">Benchmark followers, average views, and top-performing titles.</p>
+                                <p className="text-xs text-gray-500">
+                                    Auto-fetch live followers, avg views, engagement &amp; recent uploads by @handle or URL.
+                                </p>
                             </div>
+                            {compError && (
+                                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                                    {compError}
+                                </div>
+                            )}
                             <select
                                 value={compForm.platform}
-                                onChange={(e) => setCompForm({ ...compForm, platform: e.target.value })}
+                                onChange={(e) =>
+                                    setCompForm({
+                                        ...compForm,
+                                        platform: e.target.value,
+                                        auto_fetch: e.target.value !== 'facebook',
+                                    })
+                                }
                                 className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
                             >
                                 <option value="youtube">YouTube</option>
                                 <option value="instagram">Instagram</option>
+                                <option value="facebook">Facebook (Manual)</option>
                             </select>
                             <input
                                 required
-                                placeholder="Channel / Profile Name"
-                                value={compForm.channel_name}
-                                onChange={(e) => setCompForm({ ...compForm, channel_name: e.target.value })}
-                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                            />
-                            <input
-                                required
-                                placeholder="Handle (e.g. @competitor)"
+                                placeholder={
+                                    compForm.platform === 'youtube'
+                                        ? '@handle, channel URL, or UC... ID'
+                                        : 'Handle (e.g. @competitor)'
+                                }
                                 value={compForm.handle}
                                 onChange={(e) => setCompForm({ ...compForm, handle: e.target.value })}
                                 className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
                             />
-                            <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                    <label className="mb-1 block text-[11px] font-medium text-gray-500">Followers</label>
+                            {brands.length > 0 && (
+                                <select
+                                    value={compForm.social_brand_id}
+                                    onChange={(e) => setCompForm({ ...compForm, social_brand_id: e.target.value })}
+                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                >
+                                    <option value="">Brand (Optional)</option>
+                                    {brands.map((b) => (
+                                        <option key={b.id} value={b.id}>
+                                            {b.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                            {accounts.filter((a) => a.platform === compForm.platform).length > 0 && (
+                                <select
+                                    value={compForm.social_account_id}
+                                    onChange={(e) => setCompForm({ ...compForm, social_account_id: e.target.value })}
+                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                >
+                                    <option value="">Benchmark against my {compForm.platform} channel (auto)</option>
+                                    {accounts
+                                        .filter((a) => a.platform === compForm.platform)
+                                        .map((a) => (
+                                            <option key={a.id} value={a.id}>
+                                                {a.account_name} ({a.handle})
+                                            </option>
+                                        ))}
+                                </select>
+                            )}
+
+                            {compForm.platform !== 'facebook' && (
+                                <label className="flex cursor-pointer items-center gap-2 text-xs text-gray-600">
                                     <input
-                                        type="number"
-                                        min="0"
-                                        value={compForm.followers_count}
-                                        onChange={(e) => setCompForm({ ...compForm, followers_count: Number(e.target.value) })}
+                                        type="checkbox"
+                                        checked={Boolean(compForm.auto_fetch)}
+                                        onChange={(e) => setCompForm({ ...compForm, auto_fetch: e.target.checked })}
+                                    />
+                                    Auto-fetch live stats &amp; recent videos from {compForm.platform}
+                                </label>
+                            )}
+
+                            {(!compForm.auto_fetch || compForm.platform === 'facebook') && (
+                                <>
+                                    <input
+                                        required
+                                        placeholder="Channel / Profile Name"
+                                        value={compForm.channel_name}
+                                        onChange={(e) => setCompForm({ ...compForm, channel_name: e.target.value })}
                                         className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
                                     />
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-[11px] font-medium text-gray-500">Avg Views</label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div>
+                                            <label className="mb-1 block text-[11px] font-medium text-gray-500">Followers</label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                value={compForm.followers_count}
+                                                onChange={(e) => setCompForm({ ...compForm, followers_count: Number(e.target.value) })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-[11px] font-medium text-gray-500">Avg Views</label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                value={compForm.avg_views}
+                                                onChange={(e) => setCompForm({ ...compForm, avg_views: Number(e.target.value) })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+                                    </div>
                                     <input
-                                        type="number"
-                                        min="0"
-                                        value={compForm.avg_views}
-                                        onChange={(e) => setCompForm({ ...compForm, avg_views: Number(e.target.value) })}
+                                        placeholder="Top Performing Video / Reel Title"
+                                        value={compForm.top_video_title}
+                                        onChange={(e) => setCompForm({ ...compForm, top_video_title: e.target.value })}
                                         className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
                                     />
-                                </div>
-                            </div>
-                            <input
-                                placeholder="Top Performing Video / Reel Title"
-                                value={compForm.top_video_title}
-                                onChange={(e) => setCompForm({ ...compForm, top_video_title: e.target.value })}
-                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                            />
+                                </>
+                            )}
                             <button
                                 type="submit"
                                 disabled={createCompMut.isPending}
                                 className="w-full rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
                             >
-                                {createCompMut.isPending ? 'Adding…' : '+ Add Competitor'}
+                                {createCompMut.isPending
+                                    ? compForm.auto_fetch
+                                        ? 'Fetching & Adding…'
+                                        : 'Adding…'
+                                    : compForm.auto_fetch
+                                      ? '+ Track & Auto-Fetch'
+                                      : '+ Add Competitor'}
                             </button>
                         </form>
                     )}
@@ -1282,38 +1382,167 @@ export default function SocialStudio() {
                         {competitors.length === 0 ? (
                             <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
                                 <p className="text-sm font-medium text-gray-700">No competitors tracked yet</p>
-                                <p className="mt-1 text-xs text-gray-500">Add a YouTube or Instagram competitor to benchmark against your channels.</p>
+                                <p className="mt-1 text-xs text-gray-500">
+                                    Enter a YouTube or Instagram @handle to auto-fetch stats and benchmark against your channels.
+                                </p>
                             </div>
                         ) : (
-                            competitors.map((c) => (
-                                <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-indigo-200">
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${platformBadge(c.platform)}`}>
-                                                {c.platform}
-                                            </span>
-                                            <span className="font-semibold text-gray-900">{c.channel_name}</span>
-                                            <span className="text-xs text-gray-500">{c.handle}</span>
+                            competitors.map((c) => {
+                                const recentVideos = c.recent_videos_cache || [];
+                                const isExpanded = expandedCompId === c.id;
+                                const bench = c.benchmark;
+                                return (
+                                    <div key={c.id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-indigo-200 space-y-3">
+                                        <div className="flex flex-wrap items-start justify-between gap-3">
+                                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                                                {c.avatar_url ? (
+                                                    <img src={c.avatar_url} alt={c.channel_name} className="h-11 w-11 rounded-full border object-cover flex-shrink-0" />
+                                                ) : (
+                                                    <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold uppercase ${platformBadge(c.platform)}`}>
+                                                        {c.platform.slice(0, 2)}
+                                                    </div>
+                                                )}
+                                                <div className="min-w-0">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${platformBadge(c.platform)}`}>
+                                                            {c.platform}
+                                                        </span>
+                                                        <span className="truncate font-semibold text-gray-900">{c.channel_name}</span>
+                                                        <span className="text-xs text-gray-500">{c.handle}</span>
+                                                        {c.brand?.name && (
+                                                            <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                                                                {c.brand.name}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="mt-0.5 text-[11px] text-gray-400">
+                                                        {c.last_checked_at ? `Synced ${new Date(c.last_checked_at).toLocaleString()}` : 'Not synced yet'}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {c.platform !== 'facebook' && can('use_growth_tools') && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => syncCompMut.mutate(c.id)}
+                                                        disabled={syncCompMut.isPending}
+                                                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                                                    >
+                                                        {syncCompMut.isPending ? 'Syncing…' : '↻ Refresh'}
+                                                    </button>
+                                                )}
+                                                {recentVideos.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setExpandedCompId(isExpanded ? null : c.id)}
+                                                        className="rounded-lg border px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                                    >
+                                                        {isExpanded ? 'Hide Videos' : `Videos (${recentVideos.length})`}
+                                                    </button>
+                                                )}
+                                                {can('use_growth_tools') && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => deleteCompMut.mutate(c.id)}
+                                                        className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                                                    >
+                                                        Remove
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
-                                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                                            <span className="rounded-lg bg-gray-100 px-2.5 py-1 font-medium text-gray-700 tabular-nums">
-                                                Followers: {c.followers_count.toLocaleString()}
-                                            </span>
-                                            <span className="rounded-lg bg-gray-100 px-2.5 py-1 font-medium text-gray-700 tabular-nums">
-                                                Avg Views: {c.avg_views.toLocaleString()}
-                                            </span>
+
+                                        {c.sync_error && (
+                                            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                                                Sync warning: {c.sync_error}
+                                            </div>
+                                        )}
+
+                                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+                                            <div className="rounded-xl bg-gray-50 px-3 py-2">
+                                                <div className="text-[11px] text-gray-500">Followers</div>
+                                                <div className="font-bold text-gray-900 tabular-nums">{(c.followers_count || 0).toLocaleString()}</div>
+                                            </div>
+                                            <div className="rounded-xl bg-gray-50 px-3 py-2">
+                                                <div className="text-[11px] text-gray-500">Avg Views</div>
+                                                <div className="font-bold text-gray-900 tabular-nums">{(c.avg_views || 0).toLocaleString()}</div>
+                                            </div>
+                                            <div className="rounded-xl bg-gray-50 px-3 py-2">
+                                                <div className="text-[11px] text-gray-500">Engagement</div>
+                                                <div className="font-bold text-gray-900 tabular-nums">{Number(c.engagement_rate || 0).toFixed(2)}%</div>
+                                            </div>
+                                            <div className="rounded-xl bg-gray-50 px-3 py-2">
+                                                <div className="text-[11px] text-gray-500">Cadence</div>
+                                                <div className="font-bold text-gray-900 tabular-nums">{Number(c.upload_frequency_per_week || 0).toFixed(1)} / wk</div>
+                                            </div>
                                         </div>
+
+                                        {bench && (
+                                            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2 text-xs">
+                                                <span className="font-semibold text-indigo-900">
+                                                    vs. {bench.own_account.account_name}:
+                                                </span>
+                                                <span className={`font-medium ${bench.deltas.followers_diff >= 0 ? 'text-green-700' : 'text-amber-700'}`}>
+                                                    {bench.deltas.followers_diff >= 0 ? '+' : ''}
+                                                    {bench.deltas.followers_diff.toLocaleString()} followers
+                                                </span>
+                                                <span className="text-gray-300">·</span>
+                                                <span className={`font-medium ${bench.deltas.avg_views_diff >= 0 ? 'text-green-700' : 'text-amber-700'}`}>
+                                                    {bench.deltas.avg_views_diff >= 0 ? '+' : ''}
+                                                    {bench.deltas.avg_views_diff.toLocaleString()} avg views
+                                                </span>
+                                                <span className="text-gray-300">·</span>
+                                                <span className={`font-medium ${bench.deltas.engagement_diff >= 0 ? 'text-green-700' : 'text-amber-700'}`}>
+                                                    {bench.deltas.engagement_diff >= 0 ? '+' : ''}
+                                                    {bench.deltas.engagement_diff}% eng
+                                                </span>
+                                            </div>
+                                        )}
+
                                         {c.top_video_title && (
-                                            <div className="mt-1.5 text-xs text-gray-500">Top: “{c.top_video_title}”</div>
+                                            <div className="text-xs text-gray-600">
+                                                <span className="font-medium text-gray-700">Top:</span>{' '}
+                                                {c.top_video_url ? (
+                                                    <a href={c.top_video_url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                                                        “{c.top_video_title}”
+                                                    </a>
+                                                ) : (
+                                                    `“${c.top_video_title}”`
+                                                )}
+                                                {c.top_video_views > 0 && ` · ${c.top_video_views.toLocaleString()} ${c.platform === 'instagram' ? 'likes' : 'views'}`}
+                                            </div>
+                                        )}
+
+                                        {isExpanded && recentVideos.length > 0 && (
+                                            <div className="divide-y divide-gray-100 rounded-xl border border-gray-100 bg-gray-50/70">
+                                                {recentVideos.map((v) => (
+                                                    <div key={v.id || v.title} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                                                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                                            {v.thumbnail_url && (
+                                                                <img src={v.thumbnail_url} alt="" className="h-9 w-16 rounded object-cover flex-shrink-0" />
+                                                            )}
+                                                            <div className="min-w-0">
+                                                                {v.url ? (
+                                                                    <a href={v.url} target="_blank" rel="noreferrer" className="block truncate font-medium text-gray-900 hover:text-indigo-600">
+                                                                        {v.title}
+                                                                    </a>
+                                                                ) : (
+                                                                    <div className="truncate font-medium text-gray-900">{v.title}</div>
+                                                                )}
+                                                                <div className="text-[11px] text-gray-500">
+                                                                    {v.views > 0 ? `${v.views.toLocaleString()} views · ` : ''}
+                                                                    {v.likes.toLocaleString()} likes · {v.comments.toLocaleString()} comments
+                                                                    {v.published_at ? ` · ${new Date(v.published_at).toLocaleDateString()}` : ''}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
                                         )}
                                     </div>
-                                    {can('use_growth_tools') && (
-                                        <button onClick={() => deleteCompMut.mutate(c.id)} className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50">
-                                            Remove
-                                        </button>
-                                    )}
-                                </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 </div>

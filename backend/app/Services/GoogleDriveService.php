@@ -1433,10 +1433,15 @@ class GoogleDriveService
                 return;
             }
 
+            $thumbMime = strtolower((string) strtok((string) ($thumbDownload->header('Content-Type') ?: 'image/jpeg'), ';'));
+            if (! str_starts_with($thumbMime, 'image/')) {
+                $thumbMime = 'image/jpeg';
+            }
+
             $thumbStream = fopen($tempThumbPath, 'rb');
             try {
                 $resp = Http::withToken($ytToken)
-                    ->withBody($thumbStream, 'image/jpeg')
+                    ->withBody($thumbStream, $thumbMime)
                     ->post("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={$videoId}");
             } finally {
                 if (is_resource($thumbStream)) {

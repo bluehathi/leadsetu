@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\SocialAccount;
 use App\Models\SocialBrand;
+use App\Models\SocialCompetitor;
 use App\Models\SocialContent;
 use App\Models\SocialVideoAnalytic;
 use App\Models\Workspace;
@@ -24,6 +25,7 @@ class McpServerService
         protected SocialGrowthService $growthService,
         protected ActivityLogService $audit,
         protected VideoRetentionService $retentionService,
+        protected CompetitorSyncService $competitorSync,
     ) {
     }
 
@@ -193,6 +195,30 @@ class McpServerService
                         'platform' => ['type' => 'string', 'description' => 'Optional filter: youtube, instagram, facebook'],
                         'refresh' => ['type' => 'boolean', 'description' => 'Set true to refresh matching channels from live platform APIs before computing best posting times'],
                     ],
+                ],
+            ],
+            [
+                'name' => 'list_competitors',
+                'description' => 'List tracked social competitors with followers, avg views, engagement rate, posting frequency, top video, and benchmark comparison against your own channel (reads DB cache by default, or pass refresh=true to sync live).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'platform' => ['type' => 'string', 'description' => 'Optional filter: youtube, instagram, facebook'],
+                        'brand_id' => ['type' => 'integer', 'description' => 'Optional SocialBrand ID filter'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to refresh competitors from live platform APIs'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_competitor_details',
+                'description' => 'Get detailed competitor insights including recent videos/Reels, historical snapshots, and side-by-side benchmark vs your own channel (reads DB cache by default, or pass refresh=true to sync live).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'competitor_id' => ['type' => 'integer', 'description' => 'SocialCompetitor ID from list_competitors'],
+                        'refresh' => ['type' => 'boolean', 'description' => 'Set true to fetch live competitor data and refresh DB cache'],
+                    ],
+                    'required' => ['competitor_id'],
                 ],
             ],
         ];
@@ -449,6 +475,31 @@ class McpServerService
                         'required' => ['file_id'],
                     ],
                 ],
+                [
+                    'name' => 'add_competitor',
+                    'description' => 'Track a YouTube or Instagram competitor by @handle or channel URL (automatically fetches live stats & recent videos).',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'platform' => ['type' => 'string', 'description' => 'youtube or instagram'],
+                            'handle' => ['type' => 'string', 'description' => 'Competitor @handle, channel URL, or UC... channel ID'],
+                            'social_brand_id' => ['type' => 'integer', 'description' => 'Optional SocialBrand ID to associate with'],
+                            'social_account_id' => ['type' => 'integer', 'description' => 'Optional SocialAccount ID to benchmark against'],
+                        ],
+                        'required' => ['platform', 'handle'],
+                    ],
+                ],
+                [
+                    'name' => 'remove_competitor',
+                    'description' => 'Stop tracking a competitor.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'competitor_id' => ['type' => 'integer', 'description' => 'SocialCompetitor ID to remove'],
+                        ],
+                        'required' => ['competitor_id'],
+                    ],
+                ],
             ]);
         }
 
@@ -477,6 +528,8 @@ class McpServerService
             'rename_drive_file',
             'move_drive_file',
             'delete_drive_file',
+            'add_competitor',
+            'remove_competitor',
         ];
         if (in_array($name, $writeTools, true) && ! $canWriteContent) {
             throw new InvalidArgumentException("Tool '{$name}' requires the 'content:write' scope. Enable Content Planner write access for this MCP token in LeadSetu Workspace.");
@@ -497,6 +550,10 @@ class McpServerService
             'list_content_planner' => $this->listContentPlanner($args, $limit),
             'list_drive_files' => $this->listDriveFiles($args),
             'get_best_posting_times' => $this->getBestPostingTimes($args),
+            'list_competitors' => $this->listCompetitors($args),
+            'get_competitor_details' => $this->getCompetitorDetails($args),
+            'add_competitor' => $this->addCompetitor($args),
+            'remove_competitor' => $this->removeCompetitor($args),
             'create_content_plan' => $this->createContentPlan($args),
             'update_content_plan' => $this->updateContentPlan($args),
             'delete_content_plan' => $this->deleteContentPlan($args),
@@ -1449,5 +1506,110 @@ class McpServerService
         }
 
         return $extra;
+    }
+
+    protected function listCompetitors(array $args): array
+    {
+        $q = SocialCompetitor::query()
+            ->with([
+                'account:id,platform,account_name,handle,followers_count,views_count,posts_count,engagement_rate,analytics_cache',
+                'brand:id,name',
+            ]);
+
+        if (! empty($args['platform'])) {
+            $q->where('platform', (string) $args['platform']);
+        }
+        if (! empty($args['brand_id'])) {
+            $q->where('social_brand_id', (int) $args['brand_id']);
+        }
+
+        $refresh = (bool) ($args['refresh'] ?? false);
+        $items = $q->latest()->get()->map(function (SocialCompetitor $c) use ($refresh) {
+            if ($refresh && in_array($c->platform, ['youtube', 'instagram'], true)) {
+                try {
+                    $c = $this->competitorSync->syncCompetitor($c);
+                } catch (\Throwable) {
+                    // sync_error is recorded on the competitor model
+                }
+            }
+            $arr = $c->toArray();
+            $arr['benchmark'] = $this->competitorSync->buildBenchmark($c);
+            return $arr;
+        })->all();
+
+        return [
+            'source' => $refresh ? 'live' : 'cache',
+            'items' => $items,
+        ];
+    }
+
+    protected function getCompetitorDetails(array $args): array
+    {
+        $competitor = SocialCompetitor::findOrFail((int) ($args['competitor_id'] ?? 0));
+        $refresh = (bool) ($args['refresh'] ?? false);
+
+        if ($refresh) {
+            $competitor = $this->competitorSync->syncCompetitor($competitor);
+        } else {
+            $competitor->load([
+                'account:id,platform,account_name,handle,followers_count,views_count,posts_count,engagement_rate,analytics_cache',
+                'brand:id,name',
+                'snapshots' => fn ($q) => $q->latest('recorded_date')->limit(30),
+            ]);
+        }
+
+        $arr = $competitor->toArray();
+        $arr['source'] = $refresh ? 'live' : 'cache';
+        $arr['benchmark'] = $this->competitorSync->buildBenchmark($competitor);
+
+        return $arr;
+    }
+
+    protected function addCompetitor(array $args): array
+    {
+        $platform = (string) ($args['platform'] ?? '');
+        if (! in_array($platform, SocialCompetitor::PLATFORMS, true)) {
+            throw new InvalidArgumentException('platform must be youtube, instagram, or facebook.');
+        }
+
+        $handle = trim((string) ($args['handle'] ?? ''));
+        if ($handle === '') {
+            throw new InvalidArgumentException('handle is required.');
+        }
+
+        $competitor = SocialCompetitor::create([
+            'platform' => $platform,
+            'handle' => $handle,
+            'channel_name' => ltrim($handle, '@'),
+            'social_brand_id' => isset($args['social_brand_id']) ? (int) $args['social_brand_id'] : null,
+            'social_account_id' => isset($args['social_account_id']) ? (int) $args['social_account_id'] : null,
+            'last_checked_at' => now(),
+        ]);
+
+        if (in_array($platform, ['youtube', 'instagram'], true)) {
+            try {
+                $competitor = $this->competitorSync->syncCompetitor($competitor);
+            } catch (\Throwable $e) {
+                $competitor->delete();
+                throw $e;
+            }
+        }
+
+        $this->audit->log('competitor_added', $competitor, "MCP added competitor {$competitor->channel_name} ({$competitor->platform})");
+
+        $arr = $competitor->toArray();
+        $arr['benchmark'] = $this->competitorSync->buildBenchmark($competitor);
+
+        return $arr;
+    }
+
+    protected function removeCompetitor(array $args): array
+    {
+        $competitor = SocialCompetitor::findOrFail((int) ($args['competitor_id'] ?? 0));
+        $id = $competitor->id;
+        $name = $competitor->channel_name;
+        $competitor->delete();
+
+        return ['deleted' => true, 'id' => $id, 'channel_name' => $name];
     }
 }

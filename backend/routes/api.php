@@ -125,6 +125,8 @@ Route::prefix('v1')->group(function () {
         Route::delete('social/keywords/{social_keyword}', [V1\SocialGrowthController::class, 'destroyKeyword']);
         Route::get('social/competitors', [V1\SocialGrowthController::class, 'competitors']);
         Route::post('social/competitors', [V1\SocialGrowthController::class, 'storeCompetitor']);
+        Route::get('social/competitors/{social_competitor}', [V1\SocialGrowthController::class, 'showCompetitor']);
+        Route::post('social/competitors/{social_competitor}/sync', [V1\SocialGrowthController::class, 'syncCompetitor']);
         Route::delete('social/competitors/{social_competitor}', [V1\SocialGrowthController::class, 'destroyCompetitor']);
         Route::get('social/ideas', [V1\SocialGrowthController::class, 'ideas']);
         Route::get('social/best-posting-times', [V1\SocialGrowthController::class, 'bestPostingTimes']);

@@ -84,8 +84,8 @@ export default function ContentPlannerTab({
         contentForm.social_account_id && accounts.some((a) => String(a.id) === String(contentForm.social_account_id))
             ? contentForm.social_account_id
             : accounts[0]
-            ? String(accounts[0].id)
-            : '';
+                ? String(accounts[0].id)
+                : '';
 
     const { data: bestTimes } = useQuery({
         queryKey: ['social-best-posting-times', brandFilter],
@@ -505,505 +505,512 @@ export default function ContentPlannerTab({
                                 </div>
                             </div>
 
-                    {isPublishedIgLocked && (
-                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                            🔒 This Instagram post is already published. Instagram API does not allow editing live captions, media, or covers, so updating is disabled.
-                        </div>
-                    )}
-
-                    {errorMsg && (
-                        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                            {errorMsg}
-                        </div>
-                    )}
-
-                    {aiSuggestion && (
-                        <div className="space-y-2 rounded-xl border border-purple-200 bg-purple-50 p-3 text-xs text-purple-900">
-                            <div className="flex items-center justify-between">
-                                <span className="font-semibold">AI SEO Score Preview: {aiSuggestion.seo_score}/100</span>
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setContentForm((p) => ({
-                                                ...p,
-                                                title: aiSuggestion.suggested_titles?.[0] || p.title,
-                                                description: aiSuggestion.suggested_description || p.description,
-                                                tagsText: Array.isArray(aiSuggestion.suggested_tags)
-                                                    ? aiSuggestion.suggested_tags.join(', ')
-                                                    : p.tagsText,
-                                                hashtagsText: Array.isArray(aiSuggestion.suggested_hashtags)
-                                                    ? aiSuggestion.suggested_hashtags.join(' ')
-                                                    : p.hashtagsText,
-                                            }))
-                                        }
-                                        className="rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-purple-700"
-                                    >
-                                        Apply All
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAiSuggestion(null)}
-                                        className="text-purple-600 hover:underline"
-                                    >
-                                        ×
-                                    </button>
-                                </div>
-                            </div>
-                            {aiSuggestion.suggested_titles?.length > 0 && (
-                                <ul className="list-disc space-y-0.5 pl-4">
-                                    {aiSuggestion.suggested_titles.map((t, i) => (
-                                        <li
-                                            key={i}
-                                            onClick={() => setContentForm((p) => ({ ...p, title: t }))}
-                                            className="cursor-pointer hover:underline"
-                                        >
-                                            {t}
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                    )}
-
-                    {/* Composer Section Tabs */}
-                    <div className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 text-xs font-medium sm:grid-cols-4">
-                        <button
-                            type="button"
-                            onClick={() => setFormTab('basics')}
-                            className={`rounded-lg py-1.5 transition ${formTab === 'basics' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                }`}
-                        >
-                            1. Basics
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setFormTab('seo')}
-                            className={`rounded-lg py-1.5 transition ${formTab === 'seo' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                }`}
-                        >
-                            2. SEO &amp; Copy
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setFormTab('media')}
-                            className={`rounded-lg py-1.5 transition ${formTab === 'media' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                }`}
-                        >
-                            3. Media
-                            {(contentForm.drive_file_id || contentForm.drive_folder_id || contentForm.first_comment) && (
-                                <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-indigo-600 align-middle" />
-                            )}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setFormTab('preview')}
-                            className={`rounded-lg py-1.5 transition ${formTab === 'preview' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                }`}
-                        >
-                            4. Preview
-                        </button>
-                    </div>
-
-                    {formTab === 'basics' && (
-                        <div className="space-y-3">
-                            <div>
-                                <div className="mb-1 flex items-center justify-between">
-                                    <label className="text-xs font-medium text-gray-700">Channel</label>
-                                    {!editingId && accounts.length > 1 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowCrossPost((v) => !v)}
-                                            className="text-[11px] font-medium text-indigo-600 hover:underline"
-                                        >
-                                            {showCrossPost
-                                                ? 'Hide cross-post'
-                                                : extraAccountIds.length > 0
-                                                    ? `+${extraAccountIds.length} cross-post(s)`
-                                                    : '+ Cross-post'}
-                                        </button>
-                                    )}
-                                </div>
-                                <select
-                                    required
-                                    value={effectiveAccountId}
-                                    onChange={(e) => {
-                                        const acc = accounts.find((a) => String(a.id) === e.target.value);
-                                        setExtraAccountIds((prev) => prev.filter((id) => String(id) !== e.target.value));
-                                        setContentForm({
-                                            ...contentForm,
-                                            social_account_id: e.target.value,
-                                            platform: acc?.platform || contentForm.platform,
-                                            content_type: acc?.platform === 'instagram' ? 'reel' : acc?.platform === 'facebook' ? 'post' : 'video',
-                                        });
-                                    }}
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                                >
-                                    {accounts.length === 0 && <option value="">No channels connected</option>}
-                                    {accounts.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            [{a.platform.toUpperCase()}] {a.account_name} ({a.handle})
-                                        </option>
-                                    ))}
-                                </select>
-                                {!editingId && showCrossPost && accounts.length > 1 && (
-                                    <div className="mt-2 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-2.5">
-                                        {brands.length > 0 && (
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {brands.map((b) => (
-                                                    <button
-                                                        key={b.id}
-                                                        type="button"
-                                                        onClick={() => {
-                                                            const ids = (b.accounts || [])
-                                                                .map((a) => a.id)
-                                                                .filter((id) => String(id) !== String(effectiveAccountId));
-                                                            setExtraAccountIds((prev) => Array.from(new Set([...prev, ...ids])));
-                                                        }}
-                                                        className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
-                                                    >
-                                                        + Brand: {b.name}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        )}
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {accounts
-                                                .filter((a) => String(a.id) !== String(effectiveAccountId))
-                                                .map((a) => {
-                                                    const checked = extraAccountIds.includes(a.id);
-                                                    return (
-                                                        <label key={a.id} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={checked}
-                                                                onChange={(e) =>
-                                                                    setExtraAccountIds((prev) =>
-                                                                        e.target.checked ? [...prev, a.id] : prev.filter((id) => id !== a.id)
-                                                                    )
-                                                                }
-                                                            />
-                                                            <span className={`rounded px-1 text-[10px] font-semibold uppercase ${platformBadge(a.platform)}`}>
-                                                                {a.platform.slice(0, 2)}
-                                                            </span>
-                                                            <span className="max-w-[120px] truncate">{a.account_name}</span>
-                                                        </label>
-                                                    );
-                                                })}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            {selectedAccount && (
-                                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-900">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="font-semibold">
-                                            ⚡ {selectedAccount.platform.toUpperCase()} Strategy
-                                        </span>
-                                        {activeStrategy && (
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setContentForm((p) => {
-                                                        const footer = (activeStrategy.description_footer || '').trim();
-                                                        const desc = (p.description || '').trim();
-                                                        const nextDesc =
-                                                            footer && !desc.includes(footer)
-                                                                ? (desc ? `${desc}\n\n${footer}` : footer)
-                                                                : p.description;
-                                                        return {
-                                                            ...p,
-                                                            tagsText: p.tagsText || (activeStrategy.default_tags || []).join(', '),
-                                                            hashtagsText: p.hashtagsText || (activeStrategy.default_hashtags || []).join(' '),
-                                                            description: nextDesc,
-                                                            first_comment: p.first_comment || activeStrategy.default_first_comment || '',
-                                                            pin_first_comment: activeStrategy.pin_first_comment ?? p.pin_first_comment,
-                                                        };
-                                                    })
-                                                }
-                                                className="rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-700"
-                                            >
-                                                Apply Defaults
-                                            </button>
-                                        )}
-                                    </div>
-                                    <div className="mt-1 text-amber-800">
-                                        {activeStrategy ? (
-                                            <>
-                                                <strong>{activeStrategy.goal}</strong> · {activeStrategy.cadence}
-                                                {activeStrategy.best_times?.length > 0 && ` · Best: ${activeStrategy.best_times.join(', ')}`}
-                                            </>
-                                        ) : (
-                                            <>Configure this channel’s custom strategy in Channels &amp; Brands → ⚡ Strategy.</>
-                                        )}
-                                    </div>
+                            {isPublishedIgLocked && (
+                                <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                                    🔒 This Instagram post is already published. Instagram API does not allow editing live captions, media, or covers, so updating is disabled.
                                 </div>
                             )}
 
-                            <div>
-                                <div className="mb-1 flex justify-between text-xs">
-                                    <label className="font-medium text-gray-700">Title / Headline</label>
-                                    <span className={contentForm.title.length >= 35 && contentForm.title.length <= 70 ? 'text-green-600' : 'text-gray-400'}>
-                                        {contentForm.title.length} / 35–70 chars
-                                    </span>
+                            {errorMsg && (
+                                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                                    {errorMsg}
                                 </div>
-                                <input
-                                    required
-                                    placeholder="Write a clickable title with your keyword…"
-                                    value={contentForm.title}
-                                    onChange={(e) => setContentForm({ ...contentForm, title: e.target.value })}
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                                />
-                            </div>
+                            )}
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-700">Format</label>
-                                    <select
-                                        value={contentForm.content_type}
-                                        onChange={(e) => setContentForm({ ...contentForm, content_type: e.target.value })}
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                    >
-                                        <option value="video">YouTube Video</option>
-                                        <option value="short">YouTube Short</option>
-                                        <option value="reel">Instagram Reel</option>
-                                        <option value="carousel">IG Carousel</option>
-                                        <option value="post">Post</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-700">Stage</label>
-                                    <select
-                                        value={contentForm.status}
-                                        onChange={(e) => setContentForm({ ...contentForm, status: e.target.value })}
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                    >
-                                        <option value="idea">Idea</option>
-                                        <option value="draft">Draft</option>
-                                        <option value="scheduled">Scheduled</option>
-                                        <option value="published">Published</option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-700">Target Keyword</label>
-                                    <input
-                                        placeholder="e.g. krishna motivation"
-                                        value={contentForm.target_keyword}
-                                        onChange={(e) => setContentForm({ ...contentForm, target_keyword: e.target.value })}
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-700">Schedule Date</label>
-                                    <input
-                                        type="datetime-local"
-                                        value={contentForm.scheduled_at || ''}
-                                        onChange={(e) => setContentForm({ ...contentForm, scheduled_at: e.target.value })}
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                    />
-                                </div>
-                            </div>
-
-                            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
-                                <input
-                                    type="checkbox"
-                                    checked={Boolean(contentForm.contains_ai_content)}
-                                    onChange={(e) => setContentForm({ ...contentForm, contains_ai_content: e.target.checked })}
-                                    className="mt-0.5"
-                                />
-                                <div>
-                                    <div className="font-semibold text-gray-800">🤖 AI-generated / Altered content label</div>
-                                    <div className="text-[11px] text-gray-500">
-                                        Applies YouTube’s Altered Content label (also editable live via Sync to YT) and Instagram’s AI Info label on publish.
-                                    </div>
-                                </div>
-                            </label>
-                        </div>
-                    )}
-
-                    {formTab === 'seo' && (
-                        <div className="space-y-3">
-                            <div>
-                                <label className="mb-1 block text-xs font-medium text-gray-700">Opening Hook (first 3–15 sec)</label>
-                                <input
-                                    placeholder="What grabs the viewer immediately?"
-                                    value={contentForm.hook}
-                                    onChange={(e) => setContentForm({ ...contentForm, hook: e.target.value })}
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                                />
-                            </div>
-
-                            <div>
-                                <div className="mb-1 flex justify-between text-xs">
-                                    <label className="font-medium text-gray-700">Description / Caption</label>
-                                    <span className={contentForm.description.length >= 120 ? 'text-green-600' : 'text-gray-400'}>
-                                        {contentForm.description.length} chars (120+ ideal)
-                                    </span>
-                                </div>
-                                <textarea
-                                    rows={4}
-                                    placeholder="Video description, timestamps, links…"
-                                    value={contentForm.description}
-                                    onChange={(e) => setContentForm({ ...contentForm, description: e.target.value })}
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-700">Tags (comma-separated)</label>
-                                    <input
-                                        placeholder="tag1, tag2, tag3"
-                                        value={contentForm.tagsText}
-                                        onChange={(e) => setContentForm({ ...contentForm, tagsText: e.target.value })}
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-700">Hashtags</label>
-                                    <input
-                                        placeholder="#shorts #motivation"
-                                        value={contentForm.hashtagsText}
-                                        onChange={(e) => setContentForm({ ...contentForm, hashtagsText: e.target.value })}
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {formTab === 'media' && (
-                        <div className="space-y-3">
-                            <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-xs font-medium text-gray-700">Google Drive</span>
-                                    <div className="flex flex-wrap gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => setDrivePickerMode('folder')}
-                                            className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50"
-                                        >
-                                            📁 {contentForm.drive_folder_id ? 'Change Folder' : 'Link Folder'}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setDrivePickerMode('video')}
-                                            className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                                        >
-                                            🎬 {contentForm.drive_file_id ? 'Change Video' : 'Select Video'}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setDrivePickerMode('image')}
-                                            className="rounded-lg border border-green-200 bg-white px-2.5 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
-                                        >
-                                            🖼️ {contentForm.drive_thumbnail_file_id ? 'Change Thumb' : 'Select Thumb'}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {contentForm.drive_folder_id && (
-                                    <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
-                                        <span className="truncate">
-                                            📁 {contentForm.drive_folder_name || contentForm.drive_folder_id}
-                                        </span>
-                                        <div className="ml-2 flex items-center gap-2 flex-shrink-0">
-                                            <a
-                                                href={`https://drive.google.com/drive/folders/${contentForm.drive_folder_id}`}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="text-amber-800 underline"
-                                            >
-                                                Open ↗
-                                            </a>
+                            {aiSuggestion && (
+                                <div className="space-y-2 rounded-xl border border-purple-200 bg-purple-50 p-3 text-xs text-purple-900">
+                                    <div className="flex items-center justify-between">
+                                        <span className="font-semibold">AI SEO Score Preview: {aiSuggestion.seo_score}/100</span>
+                                        <div className="flex items-center gap-2">
                                             <button
                                                 type="button"
                                                 onClick={() =>
                                                     setContentForm((p) => ({
                                                         ...p,
-                                                        drive_folder_id: null,
-                                                        drive_folder_name: null,
+                                                        title: aiSuggestion.suggested_titles?.[0] || p.title,
+                                                        description: aiSuggestion.suggested_description || p.description,
+                                                        tagsText: Array.isArray(aiSuggestion.suggested_tags)
+                                                            ? aiSuggestion.suggested_tags.join(', ')
+                                                            : p.tagsText,
+                                                        hashtagsText: Array.isArray(aiSuggestion.suggested_hashtags)
+                                                            ? aiSuggestion.suggested_hashtags.join(' ')
+                                                            : p.hashtagsText,
                                                     }))
                                                 }
-                                                className="text-amber-700 hover:underline"
+                                                className="rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-purple-700"
                                             >
-                                                Clear
+                                                Apply All
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setAiSuggestion(null)}
+                                                className="text-purple-600 hover:underline"
+                                            >
+                                                ×
                                             </button>
                                         </div>
                                     </div>
-                                )}
+                                    {aiSuggestion.suggested_titles?.length > 0 && (
+                                        <ul className="list-disc space-y-0.5 pl-4">
+                                            {aiSuggestion.suggested_titles.map((t, i) => (
+                                                <li
+                                                    key={i}
+                                                    onClick={() => setContentForm((p) => ({ ...p, title: t }))}
+                                                    className="cursor-pointer hover:underline"
+                                                >
+                                                    {t}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                            )}
 
-                                {contentForm.drive_file_name && (
-                                    <div className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900">
-                                        <span className="truncate">🎬 {contentForm.drive_file_name}</span>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setContentForm((p) => ({
-                                                    ...p,
-                                                    drive_file_id: null,
-                                                    drive_file_name: null,
-                                                    drive_file_url: null,
-                                                    drive_mime_type: null,
-                                                }))
-                                            }
-                                            className="ml-2 text-indigo-700 hover:underline"
-                                        >
-                                            Clear
-                                        </button>
-                                    </div>
-                                )}
-
-                                {contentForm.drive_thumbnail_name && (
-                                    <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs text-green-900">
-                                        <span className="truncate">🖼️ {contentForm.drive_thumbnail_name}</span>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setContentForm((p) => ({
-                                                    ...p,
-                                                    drive_thumbnail_file_id: null,
-                                                    drive_thumbnail_name: null,
-                                                }))
-                                            }
-                                            className="ml-2 text-green-700 hover:underline"
-                                        >
-                                            Clear
-                                        </button>
-                                    </div>
-                                )}
+                            {/* Composer Section Tabs */}
+                            <div className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 text-xs font-medium sm:grid-cols-4">
+                                <button
+                                    type="button"
+                                    onClick={() => setFormTab('basics')}
+                                    className={`rounded-lg py-1.5 transition ${formTab === 'basics' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                                        }`}
+                                >
+                                    1. Basics
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFormTab('seo')}
+                                    className={`rounded-lg py-1.5 transition ${formTab === 'seo' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                                        }`}
+                                >
+                                    2. SEO &amp; Copy
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFormTab('media')}
+                                    className={`rounded-lg py-1.5 transition ${formTab === 'media' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                                        }`}
+                                >
+                                    3. Media
+                                    {(contentForm.drive_file_id || contentForm.drive_folder_id || contentForm.first_comment) && (
+                                        <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-indigo-600 align-middle" />
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFormTab('preview')}
+                                    className={`rounded-lg py-1.5 transition ${formTab === 'preview' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                                        }`}
+                                >
+                                    4. Preview
+                                </button>
                             </div>
 
-                            <div className="space-y-1.5 rounded-xl border border-gray-200 bg-gray-50 p-3">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-xs font-medium text-gray-700">First Comment (Auto-posted)</label>
-                                    <label className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                            {formTab === 'basics' && (
+                                <div className="space-y-3">
+                                    <div>
+                                        <div className="mb-1 flex items-center justify-between">
+                                            <label className="text-xs font-medium text-gray-700">Channel</label>
+                                            {!editingId && accounts.length > 1 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowCrossPost((v) => !v)}
+                                                    className="text-[11px] font-medium text-indigo-600 hover:underline"
+                                                >
+                                                    {showCrossPost
+                                                        ? 'Hide cross-post'
+                                                        : extraAccountIds.length > 0
+                                                            ? `+${extraAccountIds.length} cross-post(s)`
+                                                            : '+ Cross-post'}
+                                                </button>
+                                            )}
+                                        </div>
+                                        <select
+                                            required
+                                            value={effectiveAccountId}
+                                            onChange={(e) => {
+                                                const acc = accounts.find((a) => String(a.id) === e.target.value);
+                                                setExtraAccountIds((prev) => prev.filter((id) => String(id) !== e.target.value));
+                                                setContentForm({
+                                                    ...contentForm,
+                                                    social_account_id: e.target.value,
+                                                    platform: acc?.platform || contentForm.platform,
+                                                    content_type: acc?.platform === 'instagram' ? 'reel' : acc?.platform === 'facebook' ? 'post' : 'video',
+                                                });
+                                            }}
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                        >
+                                            {accounts.length === 0 && <option value="">No channels connected</option>}
+                                            {accounts.map((a) => (
+                                                <option key={a.id} value={a.id}>
+                                                    [{a.platform.toUpperCase()}] {a.account_name} ({a.handle})
+                                                </option>
+                                            ))}
+                                        </select>
+                                        {!editingId && showCrossPost && accounts.length > 1 && (
+                                            <div className="mt-2 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-2.5">
+                                                {brands.length > 0 && (
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {brands.map((b) => (
+                                                            <button
+                                                                key={b.id}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const ids = (b.accounts || [])
+                                                                        .map((a) => a.id)
+                                                                        .filter((id) => String(id) !== String(effectiveAccountId));
+                                                                    setExtraAccountIds((prev) => Array.from(new Set([...prev, ...ids])));
+                                                                }}
+                                                                className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                                                            >
+                                                                + Brand: {b.name}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {accounts
+                                                        .filter((a) => String(a.id) !== String(effectiveAccountId))
+                                                        .map((a) => {
+                                                            const checked = extraAccountIds.includes(a.id);
+                                                            return (
+                                                                <label key={a.id} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={checked}
+                                                                        onChange={(e) =>
+                                                                            setExtraAccountIds((prev) =>
+                                                                                e.target.checked ? [...prev, a.id] : prev.filter((id) => id !== a.id)
+                                                                            )
+                                                                        }
+                                                                    />
+                                                                    <span className={`rounded px-1 text-[10px] font-semibold uppercase ${platformBadge(a.platform)}`}>
+                                                                        {a.platform.slice(0, 2)}
+                                                                    </span>
+                                                                    <span className="max-w-[120px] truncate">{a.account_name}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {selectedAccount && (
+                                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-900">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-semibold">
+                                                    ⚡ {selectedAccount.platform.toUpperCase()} Strategy
+                                                </span>
+                                                {activeStrategy && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setContentForm((p) => {
+                                                                const footer = (activeStrategy.description_footer || '').trim();
+                                                                const desc = (p.description || '').trim();
+                                                                const nextDesc =
+                                                                    footer && !desc.includes(footer)
+                                                                        ? (desc ? `${desc}\n\n${footer}` : footer)
+                                                                        : p.description;
+                                                                return {
+                                                                    ...p,
+                                                                    tagsText: p.tagsText || (activeStrategy.default_tags || []).join(', '),
+                                                                    hashtagsText: p.hashtagsText || (activeStrategy.default_hashtags || []).join(' '),
+                                                                    description: nextDesc,
+                                                                    first_comment: p.first_comment || activeStrategy.default_first_comment || '',
+                                                                    pin_first_comment: activeStrategy.pin_first_comment ?? p.pin_first_comment,
+                                                                };
+                                                            })
+                                                        }
+                                                        className="rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-700"
+                                                    >
+                                                        Apply Defaults
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <div className="mt-1 text-amber-800">
+                                                {activeStrategy ? (
+                                                    <>
+                                                        <strong>{activeStrategy.goal}</strong> · {activeStrategy.cadence}
+                                                        {activeStrategy.best_times?.length > 0 && ` · Best: ${activeStrategy.best_times.join(', ')}`}
+                                                    </>
+                                                ) : (
+                                                    <>Configure this channel’s custom strategy in Channels &amp; Brands → ⚡ Strategy.</>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <div className="mb-1 flex justify-between text-xs">
+                                            <label className="font-medium text-gray-700">Title / Headline</label>
+                                            <span className={contentForm.title.length >= 35 && contentForm.title.length <= 70 ? 'text-green-600' : 'text-gray-400'}>
+                                                {contentForm.title.length} / 35–70 chars
+                                            </span>
+                                        </div>
+                                        <input
+                                            required
+                                            placeholder="Write a clickable title with your keyword…"
+                                            value={contentForm.title}
+                                            onChange={(e) => setContentForm({ ...contentForm, title: e.target.value })}
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Format</label>
+                                            <select
+                                                value={contentForm.content_type}
+                                                onChange={(e) => setContentForm({ ...contentForm, content_type: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            >
+                                                <option value="video">YouTube Video</option>
+                                                <option value="short">YouTube Short</option>
+                                                <option value="reel">Instagram Reel</option>
+                                                <option value="carousel">IG Carousel</option>
+                                                <option value="post">Post</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Stage</label>
+                                            <select
+                                                value={contentForm.status}
+                                                onChange={(e) => setContentForm({ ...contentForm, status: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            >
+                                                <option value="idea">Idea</option>
+                                                <option value="draft">Draft</option>
+                                                <option value="scheduled">Scheduled</option>
+                                                <option value="published">Published</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Target Keyword</label>
+                                            <input
+                                                placeholder="e.g. krishna motivation"
+                                                value={contentForm.target_keyword}
+                                                onChange={(e) => setContentForm({ ...contentForm, target_keyword: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Schedule Date</label>
+                                            <input
+                                                type="datetime-local"
+                                                value={contentForm.scheduled_at || ''}
+                                                onChange={(e) => setContentForm({ ...contentForm, scheduled_at: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
                                         <input
                                             type="checkbox"
-                                            checked={contentForm.pin_first_comment ?? true}
-                                            onChange={(e) => setContentForm({ ...contentForm, pin_first_comment: e.target.checked })}
+                                            checked={Boolean(contentForm.contains_ai_content)}
+                                            onChange={(e) => setContentForm({ ...contentForm, contains_ai_content: e.target.checked })}
+                                            className="mt-0.5"
                                         />
-                                        Pin intent
+                                        <div>
+                                            <div className="font-semibold text-gray-800">🤖 AI-generated / Altered content label</div>
+                                            <div className="text-[11px] text-gray-500">
+                                                Applies YouTube’s Altered Content label (also editable live via Sync to YT) and Instagram’s AI Info label on publish.
+                                            </div>
+                                        </div>
                                     </label>
                                 </div>
-                                <textarea
-                                    rows={3}
-                                    placeholder="Write the first comment to post automatically after publishing…"
-                                    value={contentForm.first_comment || ''}
-                                    onChange={(e) => setContentForm({ ...contentForm, first_comment: e.target.value })}
-                                    className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                                />
-                            </div>
-                        </div>
-                    )}
+                            )}
 
-                    {formTab === 'preview' && (
-                        <PlatformPreviewCard form={contentForm} account={selectedAccount} />
-                    )}
+                            {formTab === 'seo' && (
+                                <div className="space-y-3">
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-gray-700">Opening Hook (first 3–15 sec)</label>
+                                        <input
+                                            placeholder="What grabs the viewer immediately?"
+                                            value={contentForm.hook}
+                                            onChange={(e) => setContentForm({ ...contentForm, hook: e.target.value })}
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <div className="mb-1 flex justify-between text-xs">
+                                            <label className="font-medium text-gray-700">Description / Caption</label>
+                                            <span className={contentForm.description.length >= 120 ? 'text-green-600' : 'text-gray-400'}>
+                                                {contentForm.description.length} chars (120+ ideal)
+                                            </span>
+                                        </div>
+                                        <textarea
+                                            rows={4}
+                                            placeholder="Video description, timestamps, links…"
+                                            value={contentForm.description}
+                                            onChange={(e) => setContentForm({ ...contentForm, description: e.target.value })}
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Tags (comma-separated)</label>
+                                            <input
+                                                placeholder="tag1, tag2, tag3"
+                                                value={contentForm.tagsText}
+                                                onChange={(e) => setContentForm({ ...contentForm, tagsText: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Hashtags</label>
+                                            <input
+                                                placeholder="#shorts #motivation"
+                                                value={contentForm.hashtagsText}
+                                                onChange={(e) => setContentForm({ ...contentForm, hashtagsText: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {formTab === 'media' && (
+                                <div className="space-y-3">
+                                    <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-gray-700">Google Drive</span>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDrivePickerMode('folder')}
+                                                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50"
+                                                >
+                                                    📁 {contentForm.drive_folder_id ? 'Change Folder' : 'Link Folder'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDrivePickerMode('video')}
+                                                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                                                >
+                                                    🎬 {contentForm.drive_file_id ? 'Change Video' : 'Select Video'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDrivePickerMode('image')}
+                                                    className="rounded-lg border border-green-200 bg-white px-2.5 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
+                                                >
+                                                    🖼️ {contentForm.drive_thumbnail_file_id ? 'Change Thumb' : 'Select Thumb'}
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {contentForm.drive_folder_id && (
+                                            <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+                                                <span className="truncate">
+                                                    📁 {contentForm.drive_folder_name || contentForm.drive_folder_id}
+                                                </span>
+                                                <div className="ml-2 flex items-center gap-2 flex-shrink-0">
+                                                    <a
+                                                        href={`https://drive.google.com/drive/folders/${contentForm.drive_folder_id}`}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="text-amber-800 underline"
+                                                    >
+                                                        Open ↗
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setContentForm((p) => ({
+                                                                ...p,
+                                                                drive_folder_id: null,
+                                                                drive_folder_name: null,
+                                                            }))
+                                                        }
+                                                        className="text-amber-700 hover:underline"
+                                                    >
+                                                        Clear
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {contentForm.drive_file_name && (
+                                            <div className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900">
+                                                <span className="truncate">🎬 {contentForm.drive_file_name}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setContentForm((p) => ({
+                                                            ...p,
+                                                            drive_file_id: null,
+                                                            drive_file_name: null,
+                                                            drive_file_url: null,
+                                                            drive_mime_type: null,
+                                                        }))
+                                                    }
+                                                    className="ml-2 text-indigo-700 hover:underline"
+                                                >
+                                                    Clear
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {contentForm.drive_thumbnail_name && (
+                                            <div className="space-y-1.5">
+                                                <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs text-green-900">
+                                                    <span className="truncate">🖼️ {contentForm.drive_thumbnail_name}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setContentForm((p) => ({
+                                                                ...p,
+                                                                drive_thumbnail_file_id: null,
+                                                                drive_thumbnail_name: null,
+                                                            }))
+                                                        }
+                                                        className="ml-2 text-green-700 hover:underline"
+                                                    >
+                                                        Clear
+                                                    </button>
+                                                </div>
+                                                {selectedPlatform === 'youtube' && contentForm.content_type === 'short' && (
+                                                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                                                        Note: YouTube Shorts do not display custom uploaded thumbnails via API (YouTube only uses them for standard long-form videos; Shorts use a video frame).
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-1.5 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                                        <div className="flex items-center justify-between">
+                                            <label className="text-xs font-medium text-gray-700">First Comment (Auto-posted)</label>
+                                            <label className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={contentForm.pin_first_comment ?? true}
+                                                    onChange={(e) => setContentForm({ ...contentForm, pin_first_comment: e.target.checked })}
+                                                />
+                                                Pin intent
+                                            </label>
+                                        </div>
+                                        <textarea
+                                            rows={3}
+                                            placeholder="Write the first comment to post automatically after publishing…"
+                                            value={contentForm.first_comment || ''}
+                                            onChange={(e) => setContentForm({ ...contentForm, first_comment: e.target.value })}
+                                            className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {formTab === 'preview' && (
+                                <PlatformPreviewCard form={contentForm} account={selectedAccount} />
+                            )}
 
                         </div>
 
@@ -1041,11 +1048,10 @@ export default function ContentPlannerTab({
             <div className="space-y-4">
                 {syncStatus && (
                     <div
-                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs ${
-                            syncStatus.type === 'error'
+                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs ${syncStatus.type === 'error'
                                 ? 'border-red-200 bg-red-50 text-red-700'
                                 : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        }`}
+                            }`}
                     >
                         <span>{syncStatus.text}</span>
                         <button type="button" onClick={() => setSyncStatus(null)} className="ml-3 font-semibold opacity-70 hover:opacity-100">

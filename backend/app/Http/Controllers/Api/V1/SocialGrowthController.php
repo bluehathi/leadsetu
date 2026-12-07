@@ -10,6 +10,7 @@ use App\Models\SocialAccount;
 use App\Models\SocialCompetitor;
 use App\Models\SocialIdea;
 use App\Models\SocialKeyword;
+use App\Services\CompetitorSyncService;
 use App\Services\SocialGrowthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,8 +19,10 @@ use Illuminate\Validation\Rule;
 
 class SocialGrowthController extends Controller
 {
-    public function __construct(protected SocialGrowthService $growth)
-    {
+    public function __construct(
+        protected SocialGrowthService $growth,
+        protected CompetitorSyncService $competitorSync,
+    ) {
     }
 
     public function keywords(Request $request): JsonResponse
@@ -60,22 +63,93 @@ class SocialGrowthController extends Controller
     {
         Gate::authorize('viewAny', SocialCompetitor::class);
 
-        $query = SocialCompetitor::query()->with('account:id,platform,account_name,handle');
+        $query = SocialCompetitor::query()
+            ->with([
+                'account:id,platform,account_name,handle,followers_count,views_count,posts_count,engagement_rate,analytics_cache',
+                'brand:id,name',
+            ]);
         if ($platform = $request->query('platform')) {
             $query->where('platform', $platform);
         }
+        if ($brandId = $request->query('social_brand_id')) {
+            $query->where('social_brand_id', (int) $brandId);
+        }
 
-        return response()->json(['data' => $query->latest()->get()]);
+        $items = $query->latest()->get()->map(function (SocialCompetitor $c) {
+            $arr = $c->toArray();
+            $arr['benchmark'] = $this->competitorSync->buildBenchmark($c);
+            return $arr;
+        });
+
+        return response()->json(['data' => $items]);
+    }
+
+    public function showCompetitor(Request $request, SocialCompetitor $socialCompetitor): JsonResponse
+    {
+        Gate::authorize('view', $socialCompetitor);
+
+        if ($request->boolean('refresh')) {
+            try {
+                $socialCompetitor = $this->competitorSync->syncCompetitor($socialCompetitor);
+            } catch (\Throwable $e) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+        } else {
+            $socialCompetitor->load([
+                'account:id,platform,account_name,handle,followers_count,views_count,posts_count,engagement_rate,analytics_cache',
+                'brand:id,name',
+                'snapshots' => fn ($q) => $q->latest('recorded_date')->limit(30),
+            ]);
+        }
+
+        $arr = $socialCompetitor->toArray();
+        $arr['benchmark'] = $this->competitorSync->buildBenchmark($socialCompetitor);
+
+        return response()->json(['data' => $arr]);
+    }
+
+    public function syncCompetitor(SocialCompetitor $socialCompetitor): JsonResponse
+    {
+        Gate::authorize('update', $socialCompetitor);
+
+        try {
+            $synced = $this->competitorSync->syncCompetitor($socialCompetitor);
+            $arr = $synced->toArray();
+            $arr['benchmark'] = $this->competitorSync->buildBenchmark($synced);
+
+            return response()->json(['data' => $arr]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function storeCompetitor(StoreCompetitorRequest $request): JsonResponse
     {
         Gate::authorize('create', SocialCompetitor::class);
 
+        $data = $request->validated();
+        $autoFetch = (bool) ($data['auto_fetch'] ?? true);
+        unset($data['auto_fetch']);
+
+        if (empty($data['channel_name'])) {
+            $data['channel_name'] = ltrim((string) $data['handle'], '@');
+        }
+
         $competitor = SocialCompetitor::create(array_merge(
-            $request->validated(),
+            $data,
             ['last_checked_at' => now()],
         ));
+
+        if ($autoFetch && in_array($competitor->platform, ['youtube', 'instagram'], true)) {
+            try {
+                $competitor = $this->competitorSync->syncCompetitor($competitor);
+            } catch (\Throwable $e) {
+                if (empty($request->input('channel_name')) && (int) $competitor->followers_count === 0) {
+                    $competitor->delete();
+                    return response()->json(['message' => $e->getMessage()], 422);
+                }
+            }
+        }
 
         app(\App\Services\NotificationService::class)->notifyWorkspace(
             (int) $request->user()?->workspace_id,
@@ -83,11 +157,17 @@ class SocialGrowthController extends Controller
             'competitor_added',
             'info',
             'Competitor tracking added',
-            "Now tracking {$competitor->name} ({$competitor->platform}).",
+            "Now tracking {$competitor->channel_name} ({$competitor->platform}).",
             '/social?tab=competitors'
         );
 
-        return response()->json(['data' => $competitor], 201);
+        $arr = $competitor->load([
+            'account:id,platform,account_name,handle,followers_count,views_count,posts_count,engagement_rate,analytics_cache',
+            'brand:id,name',
+        ])->toArray();
+        $arr['benchmark'] = $this->competitorSync->buildBenchmark($competitor);
+
+        return response()->json(['data' => $arr], 201);
     }
 
     public function destroyCompetitor(SocialCompetitor $socialCompetitor): JsonResponse
