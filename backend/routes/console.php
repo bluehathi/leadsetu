@@ -11,4 +11,5 @@ Artisan::command('inspire', function () {
 Schedule::command('social:sync')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('social:sync-retention')->hourly()->withoutOverlapping();
 Schedule::command('social:sync-competitors')->daily()->withoutOverlapping();
+Schedule::command('social:pre-publish-check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('social:publish-scheduled')->everyMinute()->withoutOverlapping();

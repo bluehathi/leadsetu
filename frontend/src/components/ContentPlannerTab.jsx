@@ -184,6 +184,22 @@ export default function ContentPlannerTab({
         },
     });
 
+    const preCheckMut = useMutation({
+        mutationFn: (id) => socialApi.prePublishCheck(id),
+        onSuccess: (res) => {
+            setSyncStatus({
+                type: res.ok ? 'success' : 'error',
+                text: res.ok
+                    ? 'Pre-publish check passed — token & Drive media are ready.'
+                    : `Pre-publish issues: ${res.issues.join(' · ')}`,
+            });
+            onSaved();
+        },
+        onError: (err) => {
+            setSyncStatus({ type: 'error', text: err?.response?.data?.message || 'Pre-publish check failed.' });
+        },
+    });
+
     const optimizeMut = useMutation({
         mutationFn: socialApi.optimizeContent,
         onSuccess: (res) => setAiSuggestion(res),
@@ -1340,6 +1356,27 @@ export default function ContentPlannerTab({
                                         {item.first_comment_error && (
                                             <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
                                                 ⚠ Comment error: {item.first_comment_error}
+                                            </div>
+                                        )}
+                                        {item.status === 'scheduled' && (
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                                                {Array.isArray(item.pre_publish_issues) && item.pre_publish_issues.length > 0 ? (
+                                                    <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                                                        ⚠ Pre-publish check: {item.pre_publish_issues.join(' · ')}
+                                                    </div>
+                                                ) : item.pre_publish_checked_at ? (
+                                                    <span className="rounded bg-green-50 px-2 py-0.5 font-medium text-green-700">
+                                                        ✓ Pre-publish ready
+                                                    </span>
+                                                ) : null}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => preCheckMut.mutate(item.id)}
+                                                    disabled={preCheckMut.isPending}
+                                                    className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                                >
+                                                    {preCheckMut.isPending ? 'Checking…' : 'Check Ready'}
+                                                </button>
                                             </div>
                                         )}
                                         {item.platform === 'youtube' && item.status === 'published' && item.drive_thumbnail_file_id && (

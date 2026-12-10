@@ -107,6 +107,7 @@ Route::prefix('v1')->group(function () {
         Route::post('social/contents/{social_content}/share', [V1\SocialContentController::class, 'share']);
         Route::post('social/contents/{social_content}/duplicate', [V1\SocialContentController::class, 'duplicate']);
         Route::post('social/contents/{social_content}/first-comment', [V1\SocialContentController::class, 'updateFirstComment']);
+        Route::post('social/contents/{social_content}/pre-publish-check', [V1\SocialContentController::class, 'prePublishCheck']);
         Route::apiResource('social/contents', V1\SocialContentController::class)->parameters(['contents' => 'social_content']);
         Route::get('social/drive/status', [V1\GoogleDriveController::class, 'status']);
         Route::get('social/drive/oauth/url', [V1\GoogleDriveController::class, 'oauthUrl']);

@@ -13,6 +13,7 @@ use App\Models\SocialContent;
 use App\Models\Workspace;
 use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
+use App\Services\PrePublishCheckService;
 use App\Services\SocialGrowthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -267,6 +268,19 @@ class SocialContentController extends Controller implements HasMiddleware
         return response()->json([
             'data' => $copy->load('account:id,platform,account_name,handle'),
         ], 201);
+    }
+
+    public function prePublishCheck(SocialContent $socialContent, PrePublishCheckService $checker): JsonResponse
+    {
+        Gate::authorize('view', $socialContent);
+
+        $result = $checker->check($socialContent);
+
+        return response()->json([
+            'data' => array_merge($result, [
+                'content' => $socialContent->fresh()->load('account:id,platform,account_name,handle'),
+            ]),
+        ]);
     }
 
     protected function mapContentTypeForPlatform(string $type, string $platform): string
