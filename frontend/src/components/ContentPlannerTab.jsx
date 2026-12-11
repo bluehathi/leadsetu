@@ -20,6 +20,18 @@ const scoreBadge = (score) => {
     return 'bg-red-100 text-red-800';
 };
 
+function formatFileBytes(bytes) {
+    if (!bytes) return null;
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let i = 0;
+    let val = bytes;
+    while (val >= 1024 && i < units.length - 1) {
+        val /= 1024;
+        i++;
+    }
+    return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
 const platformBadge = (platform) =>
     platform === 'youtube'
         ? 'bg-red-100 text-red-700'
@@ -97,6 +109,7 @@ export default function ContentPlannerTab({
     });
 
     const selectedAccount = accounts.find((a) => String(a.id) === String(effectiveAccountId)) || null;
+    const selectedPlatform = selectedAccount?.platform || contentForm.platform || 'youtube';
     const activeStrategy = selectedAccount?.growth_strategy || null;
 
     const splitList = (str) =>
@@ -205,11 +218,23 @@ export default function ContentPlannerTab({
         onSuccess: (res) => setAiSuggestion(res),
     });
 
+    const thumbNotice = (updated) => {
+        if (!updated?.drive_thumbnail_file_id) return '';
+        if (updated.thumbnail_status === 'uploaded') return ' · Thumbnail uploaded ✓';
+        if (updated.thumbnail_status === 'ignored_on_short') return ' · Thumbnail sent (Shorts use video frame)';
+        if (updated.thumbnail_status === 'failed') return ` · Thumbnail failed: ${updated.thumbnail_error || 'Upload error'}`;
+        return '';
+    };
+
     const publishMut = useMutation({
         mutationFn: ({ id, privacy }) => socialApi.publishFromDrive(id, privacy),
         onSuccess: (updated) => {
             setErrorMsg('');
-            setSyncStatus({ type: 'success', text: `Published #${updated?.id || ''} to ${updated?.platform || 'channel'}!` });
+            const isThumbFail = updated?.thumbnail_status === 'failed';
+            setSyncStatus({
+                type: isThumbFail ? 'error' : 'success',
+                text: `Published #${updated?.id || ''} to ${updated?.platform || 'channel'}!${thumbNotice(updated)}`,
+            });
             onSaved();
         },
         onError: (err) => {
@@ -222,20 +247,37 @@ export default function ContentPlannerTab({
 
     const syncYtMut = useMutation({
         mutationFn: (id) => socialApi.syncContentToYouTube(id),
-        onSuccess: () => {
+        onSuccess: (updated) => {
             setErrorMsg('');
+            const isThumbFail = updated?.thumbnail_status === 'failed';
+            setSyncStatus({
+                type: isThumbFail ? 'error' : 'success',
+                text: `Synced updates for #${updated?.id || ''} to YouTube!${thumbNotice(updated)}`,
+            });
             onSaved();
         },
-        onError: (err) => setErrorMsg(err?.response?.data?.message || 'Failed to sync updates to YouTube.'),
+        onError: (err) => {
+            const msg = err?.response?.data?.message || 'Failed to sync updates to YouTube.';
+            setErrorMsg(msg);
+            setSyncStatus({ type: 'error', text: msg });
+        },
     });
 
     const syncFbMut = useMutation({
         mutationFn: (id) => socialApi.syncContentToFacebook(id),
-        onSuccess: () => {
+        onSuccess: (updated) => {
             setErrorMsg('');
+            setSyncStatus({
+                type: 'success',
+                text: `Synced updates for #${updated?.id || ''} to Facebook!`,
+            });
             onSaved();
         },
-        onError: (err) => setErrorMsg(err?.response?.data?.message || 'Failed to sync updates to Facebook.'),
+        onError: (err) => {
+            const msg = err?.response?.data?.message || 'Failed to sync updates to Facebook.';
+            setErrorMsg(msg);
+            setSyncStatus({ type: 'error', text: msg });
+        },
     });
 
     const importYtMut = useMutation({
@@ -471,7 +513,11 @@ export default function ContentPlannerTab({
             drive_file_url: item.drive_file_url || null,
             drive_mime_type: item.drive_mime_type || null,
             drive_thumbnail_file_id: item.drive_thumbnail_file_id || null,
-            drive_thumbnail_name: item.drive_thumbnail_file_id ? 'Attached Drive Thumbnail' : null,
+            drive_thumbnail_name: item.drive_thumbnail_meta?.name || (item.drive_thumbnail_file_id ? 'Attached Drive Thumbnail' : null),
+            drive_thumbnail_url: item.drive_thumbnail_meta?.thumbnail_url || item.thumbnail_url || null,
+            drive_thumbnail_size: item.drive_thumbnail_meta?.size || null,
+            drive_thumbnail_mime: item.drive_thumbnail_meta?.mime_type || null,
+            drive_thumbnail_web_url: item.drive_thumbnail_meta?.web_view_url || null,
         });
     };
 
@@ -1020,10 +1066,43 @@ export default function ContentPlannerTab({
                                             </div>
                                         )}
 
-                                        {contentForm.drive_thumbnail_name && (
+                                        {(contentForm.drive_thumbnail_name || contentForm.drive_thumbnail_file_id) && (
                                             <div className="space-y-1.5">
-                                                <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs text-green-900">
-                                                    <span className="truncate">🖼️ {contentForm.drive_thumbnail_name}</span>
+                                                <div className="flex items-center justify-between gap-2.5 rounded-lg border border-green-200 bg-green-50 p-2 text-xs text-green-900">
+                                                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                                        {contentForm.drive_thumbnail_url && (
+                                                            <img
+                                                                src={contentForm.drive_thumbnail_url}
+                                                                alt="Thumbnail preview"
+                                                                className="h-12 w-20 flex-shrink-0 rounded border border-green-200 object-cover bg-white"
+                                                            />
+                                                        )}
+                                                        <div className="min-w-0">
+                                                            <div className="truncate font-medium">
+                                                                🖼️ {contentForm.drive_thumbnail_name || 'Attached Drive Thumbnail'}
+                                                            </div>
+                                                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-green-700">
+                                                                {contentForm.drive_thumbnail_mime && (
+                                                                    <span className="uppercase">
+                                                                        {contentForm.drive_thumbnail_mime.replace('image/', '')}
+                                                                    </span>
+                                                                )}
+                                                                {formatFileBytes(contentForm.drive_thumbnail_size) && (
+                                                                    <span>· {formatFileBytes(contentForm.drive_thumbnail_size)}</span>
+                                                                )}
+                                                                {contentForm.drive_thumbnail_web_url && (
+                                                                    <a
+                                                                        href={contentForm.drive_thumbnail_web_url}
+                                                                        target="_blank"
+                                                                        rel="noreferrer"
+                                                                        className="underline hover:text-green-900"
+                                                                    >
+                                                                        Open in Drive ↗
+                                                                    </a>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
                                                     <button
                                                         type="button"
                                                         onClick={() =>
@@ -1031,13 +1110,22 @@ export default function ContentPlannerTab({
                                                                 ...p,
                                                                 drive_thumbnail_file_id: null,
                                                                 drive_thumbnail_name: null,
+                                                                drive_thumbnail_url: null,
+                                                                drive_thumbnail_size: null,
+                                                                drive_thumbnail_mime: null,
+                                                                drive_thumbnail_web_url: null,
                                                             }))
                                                         }
-                                                        className="ml-2 text-green-700 hover:underline"
+                                                        className="flex-shrink-0 text-green-700 hover:underline"
                                                     >
                                                         Clear
                                                     </button>
                                                 </div>
+                                                {selectedPlatform === 'youtube' && contentForm.drive_thumbnail_size > 2 * 1024 * 1024 && (
+                                                    <p className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
+                                                        ⚠ File exceeds YouTube’s 2 MB custom thumbnail limit ({formatFileBytes(contentForm.drive_thumbnail_size)}). Upload may be rejected.
+                                                    </p>
+                                                )}
                                                 {selectedPlatform === 'youtube' && contentForm.content_type === 'short' && (
                                                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
                                                         Note: YouTube Shorts do not display custom uploaded thumbnails via API (YouTube only uses them for standard long-form videos; Shorts use a video frame).
@@ -1247,11 +1335,11 @@ export default function ContentPlannerTab({
                         {paginatedContents.map((item) => (
                             <div key={item.id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-indigo-200">
                                 <div className="flex flex-wrap items-start justify-between gap-4">
-                                    {item.thumbnail_url && (
+                                    {(item.thumbnail_url || item.drive_thumbnail_meta?.thumbnail_url) && (
                                         <img
-                                            src={item.thumbnail_url}
+                                            src={item.thumbnail_url || item.drive_thumbnail_meta?.thumbnail_url}
                                             alt=""
-                                            className="hidden h-20 w-36 flex-shrink-0 rounded-xl border border-gray-100 object-cover sm:block"
+                                            className="h-20 w-36 flex-shrink-0 rounded-xl border border-gray-100 object-cover"
                                         />
                                     )}
                                     <div className="min-w-0 flex-1">
@@ -1433,30 +1521,47 @@ export default function ContentPlannerTab({
                                                 </button>
                                             </div>
                                         )}
-                                        {item.platform === 'youtube' && item.status === 'published' && item.drive_thumbnail_file_id && (
+                                        {item.drive_thumbnail_file_id && (
                                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                                                {item.thumbnail_status === 'uploaded' && (
-                                                    <span className="rounded bg-green-50 px-2 py-0.5 font-medium text-green-700">
-                                                        🖼️ Thumbnail uploaded ✓
+                                                {item.drive_thumbnail_meta && (
+                                                    <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-700">
+                                                        🖼️ {item.drive_thumbnail_meta.name}
+                                                        {formatFileBytes(item.drive_thumbnail_meta.size)
+                                                            ? ` (${formatFileBytes(item.drive_thumbnail_meta.size)})`
+                                                            : ''}
                                                     </span>
                                                 )}
-                                                {item.thumbnail_status === 'ignored_on_short' && (
-                                                    <span
-                                                        className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800"
-                                                        title="YouTube API accepted the thumbnail, but YouTube Shorts only displays a video frame."
+                                                {item.drive_thumbnail_meta?.web_view_url && (
+                                                    <a
+                                                        href={item.drive_thumbnail_meta.web_view_url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="text-indigo-600 hover:underline"
                                                     >
-                                                        🖼️ Thumb sent (Shorts use video frame)
-                                                    </span>
+                                                        Drive ↗
+                                                    </a>
                                                 )}
-                                                {item.thumbnail_status === 'failed' && (
-                                                    <span className="rounded bg-red-50 px-2 py-0.5 font-medium text-red-700">
-                                                        ⚠ Thumbnail failed: {item.thumbnail_error || 'Upload error'}
-                                                    </span>
-                                                )}
-                                                {!item.thumbnail_status && (
-                                                    <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-600">
-                                                        🖼️ Thumbnail status not recorded
-                                                    </span>
+                                                {item.status === 'published' && (
+                                                    <>
+                                                        {item.thumbnail_status === 'uploaded' && (
+                                                            <span className="rounded bg-green-50 px-2 py-0.5 font-medium text-green-700">
+                                                                ✓ Thumbnail applied
+                                                            </span>
+                                                        )}
+                                                        {item.thumbnail_status === 'ignored_on_short' && (
+                                                            <span
+                                                                className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800"
+                                                                title="YouTube API accepted the thumbnail, but YouTube Shorts only displays a video frame."
+                                                            >
+                                                                Sent (Shorts use video frame)
+                                                            </span>
+                                                        )}
+                                                        {item.thumbnail_status === 'failed' && (
+                                                            <span className="rounded bg-red-50 px-2 py-0.5 font-medium text-red-700">
+                                                                ⚠ Thumbnail failed: {item.thumbnail_error || 'Upload error'}
+                                                            </span>
+                                                        )}
+                                                    </>
                                                 )}
                                             </div>
                                         )}
@@ -1677,6 +1782,10 @@ export default function ContentPlannerTab({
                                 ...p,
                                 drive_thumbnail_file_id: file.id,
                                 drive_thumbnail_name: file.name,
+                                drive_thumbnail_url: file.thumbnail_url || null,
+                                drive_thumbnail_size: file.size || null,
+                                drive_thumbnail_mime: file.mime_type || null,
+                                drive_thumbnail_web_url: file.web_view_url || null,
                             }));
                         }
                     }}

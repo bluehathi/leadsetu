@@ -36,13 +36,19 @@ class PublishScheduledSocialContentCommand extends Command
                 try {
                     $updated = $drive->publishContent($content, 'public');
                     $audit->log('social_content_auto_published', $updated, "Auto-published '{$updated->title}' to {$updated->platform}");
+                    $thumbNote = match ($updated->thumbnail_status) {
+                        'uploaded' => ' (thumbnail uploaded)',
+                        'ignored_on_short' => ' (thumbnail sent; Shorts use video frame)',
+                        'failed' => ' (thumbnail failed: ' . ($updated->thumbnail_error ?: 'upload error') . ')',
+                        default => '',
+                    };
                     $notifications->notifyWorkspace(
                         (int) $content->workspace_id,
                         'social_publish',
                         'post_published',
-                        'success',
+                        $updated->thumbnail_status === 'failed' ? 'warning' : 'success',
                         'Scheduled post published (' . ucfirst($updated->platform) . ')',
-                        "'{$updated->title}' was automatically published.",
+                        "'{$updated->title}' was automatically published{$thumbNote}.",
                         '/social?tab=content',
                         ['social_content_id' => $updated->id, 'platform' => $updated->platform, 'published_url' => $updated->published_url]
                     );

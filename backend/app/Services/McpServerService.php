@@ -1154,6 +1154,8 @@ class McpServerService
             'first_comment' => $source->first_comment,
             'pin_first_comment' => $source->pin_first_comment,
             'contains_ai_content' => $source->contains_ai_content,
+            'is_trial_reel' => $source->is_trial_reel,
+            'trial_graduation_strategy' => $source->trial_graduation_strategy ?: 'SS_PERFORMANCE',
             'hook' => $source->hook,
             'script' => $source->script,
             'tags' => $source->tags ?? [],

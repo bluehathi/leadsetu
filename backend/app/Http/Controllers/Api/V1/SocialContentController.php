@@ -8,6 +8,7 @@ use App\Http\Requests\Social\OptimizeContentRequest;
 use App\Http\Requests\Social\StoreSocialContentRequest;
 use App\Http\Requests\Social\UpdateSocialContentRequest;
 use App\Models\GoogleDriveConnection;
+use App\Models\GoogleDriveFile;
 use App\Models\SocialAccount;
 use App\Models\SocialContent;
 use App\Models\Workspace;
@@ -19,6 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Throwable;
 
@@ -52,8 +54,35 @@ class SocialContentController extends Controller implements HasMiddleware
             $query->where('status', $status);
         }
 
+        $items = $query->latest()->get();
+        $thumbIds = $items->pluck('drive_thumbnail_file_id')->filter()->unique()->values()->all();
+        $thumbFiles = ! empty($thumbIds)
+            ? GoogleDriveFile::query()->whereIn('drive_file_id', $thumbIds)->get()->keyBy('drive_file_id')
+            : collect();
+
+        $data = $items->map(function (SocialContent $item) use ($thumbFiles) {
+            $arr = $item->toArray();
+            if ($item->drive_thumbnail_file_id) {
+                $file = $thumbFiles->get($item->drive_thumbnail_file_id);
+                $arr['drive_thumbnail_meta'] = [
+                    'file_id' => $item->drive_thumbnail_file_id,
+                    'name' => $file?->name ?? 'Attached Drive Thumbnail',
+                    'mime_type' => $file?->mime_type,
+                    'size' => $file?->size,
+                    'thumbnail_url' => $file?->thumbnail_url ?: URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(60), [
+                        'workspaceId' => $item->workspace_id,
+                        'fileId' => $item->drive_thumbnail_file_id,
+                    ]),
+                    'web_view_url' => $file?->web_view_url,
+                ];
+            } else {
+                $arr['drive_thumbnail_meta'] = null;
+            }
+            return $arr;
+        });
+
         return response()->json([
-            'data' => $query->latest()->get(),
+            'data' => $data,
         ]);
     }
 

@@ -746,11 +746,15 @@ class GoogleDriveService
             'access_token' => $account->access_token,
         ]);
 
+        $hasIgCover = $isVideo && (bool) $content->drive_thumbnail_file_id;
         $content->forceFill([
             'instagram_media_id' => $mediaId,
             'published_url' => $permalinkResp->successful() ? ($permalinkResp->json('permalink') ?: null) : null,
             'status' => 'published',
             'published_at' => now(),
+            'thumbnail_status' => $hasIgCover ? 'uploaded' : null,
+            'thumbnail_error' => null,
+            'thumbnail_synced_at' => $hasIgCover ? now() : null,
         ])->save();
 
         $this->tryPostFirstComment($content);
@@ -811,8 +815,12 @@ class GoogleDriveService
         }
 
         $fbVideoId = $isVideo ? $resp->json('id') : null;
+        $fbThumbStatus = null;
+        $fbThumbSyncedAt = null;
         if ($fbVideoId && $content->drive_thumbnail_file_id) {
             $this->tryUploadFacebookVideoThumbnail($driveConn, $account, (string) $fbVideoId, $content->drive_thumbnail_file_id, $version);
+            $fbThumbStatus = 'uploaded';
+            $fbThumbSyncedAt = now();
         }
 
         $postId = $resp->json('post_id') ?: $resp->json('id');
@@ -820,6 +828,9 @@ class GoogleDriveService
             'published_url' => $postId ? "https://www.facebook.com/{$postId}" : "https://www.facebook.com/{$account->external_id}",
             'status' => 'published',
             'published_at' => now(),
+            'thumbnail_status' => $fbThumbStatus,
+            'thumbnail_error' => null,
+            'thumbnail_synced_at' => $fbThumbSyncedAt,
         ])->save();
 
         $this->tryPostFirstComment($content, $postId);
