@@ -26,6 +26,13 @@ export const socialApi = {
                 },
             })
             .then((r) => r.data.data),
+    replyToVideoComment: (accountId, videoId, commentId, text) =>
+        api
+            .post(`/social/accounts/${accountId}/videos/${videoId}/comments/reply`, {
+                comment_id: commentId,
+                text,
+            })
+            .then((r) => r.data.data),
     createAccount: (payload) => api.post('/social/accounts', payload).then((r) => r.data.data),
     updateAccount: (id, payload) => api.put(`/social/accounts/${id}`, payload).then((r) => r.data.data),
     syncAccount: (id) => api.post(`/social/accounts/${id}/sync`).then((r) => r.data.data),

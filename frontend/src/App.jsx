@@ -1,32 +1,36 @@
+import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import { useMe } from './hooks/useMe';
-import Companies from './pages/Companies';
-import Contacts from './pages/Contacts';
-import ActivityLogs from './pages/ActivityLogs';
-import BusinessSettings from './pages/BusinessSettings';
-import { DocumentDetail, DocumentEditor, DocumentList } from './pages/Documents';
-import Items from './pages/Items';
-import CampaignDetail from './pages/CampaignDetail';
-import Campaigns from './pages/Campaigns';
-import Dashboard from './pages/Dashboard';
-import Leads from './pages/Leads';
-import ForgotPassword from './pages/ForgotPassword';
-import Login from './pages/Login';
-import McpAuthorize from './pages/McpAuthorize';
-import Permissions from './pages/Permissions';
-import Profile from './pages/Profile';
-import Register from './pages/Register';
-import ResetPassword from './pages/ResetPassword';
-import ProspectLists from './pages/ProspectLists';
-import Roles from './pages/Roles';
-import SmtpSettings from './pages/SmtpSettings';
-import BrandAnalytics from './pages/BrandAnalytics';
-import ChannelAnalytics from './pages/ChannelAnalytics';
-import SocialStudio from './pages/SocialStudio';
-import VideoAnalytics from './pages/VideoAnalytics';
-import Users from './pages/Users';
-import Workspace from './pages/Workspace';
+
+const Companies = lazy(() => import('./pages/Companies'));
+const Contacts = lazy(() => import('./pages/Contacts'));
+const ActivityLogs = lazy(() => import('./pages/ActivityLogs'));
+const BusinessSettings = lazy(() => import('./pages/BusinessSettings'));
+const DocumentList = lazy(() => import('./pages/Documents').then((m) => ({ default: m.DocumentList })));
+const DocumentEditor = lazy(() => import('./pages/Documents').then((m) => ({ default: m.DocumentEditor })));
+const DocumentDetail = lazy(() => import('./pages/Documents').then((m) => ({ default: m.DocumentDetail })));
+const Items = lazy(() => import('./pages/Items'));
+const CampaignDetail = lazy(() => import('./pages/CampaignDetail'));
+const Campaigns = lazy(() => import('./pages/Campaigns'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Leads = lazy(() => import('./pages/Leads'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const Login = lazy(() => import('./pages/Login'));
+const McpAuthorize = lazy(() => import('./pages/McpAuthorize'));
+const Permissions = lazy(() => import('./pages/Permissions'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Register = lazy(() => import('./pages/Register'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const ProspectLists = lazy(() => import('./pages/ProspectLists'));
+const Roles = lazy(() => import('./pages/Roles'));
+const SmtpSettings = lazy(() => import('./pages/SmtpSettings'));
+const BrandAnalytics = lazy(() => import('./pages/BrandAnalytics'));
+const ChannelAnalytics = lazy(() => import('./pages/ChannelAnalytics'));
+const SocialStudio = lazy(() => import('./pages/SocialStudio'));
+const VideoAnalytics = lazy(() => import('./pages/VideoAnalytics'));
+const Users = lazy(() => import('./pages/Users'));
+const Workspace = lazy(() => import('./pages/Workspace'));
 
 function RequireAuth({ children }) {
     const { me, isLoading } = useMe();
@@ -49,6 +53,7 @@ function Home() {
 
 export default function App() {
     return (
+        <Suspense fallback={<div className="p-8 text-sm text-gray-500">Loading…</div>}>
         <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
@@ -87,5 +92,6 @@ export default function App() {
                 <Route path="/settings/smtp" element={<SmtpSettings />} />
             </Route>
         </Routes>
+        </Suspense>
     );
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { socialApi } from '../api/social';
@@ -16,6 +17,21 @@ function formatDuration(seconds) {
 export default function VideoAnalytics() {
     const { id, videoId } = useParams();
     const qc = useQueryClient();
+    const [replyingTo, setReplyingTo] = useState(null);
+    const [replyText, setReplyText] = useState('');
+    const [replyStatus, setReplyStatus] = useState(null);
+
+    const replyMut = useMutation({
+        mutationFn: ({ commentId, text }) => socialApi.replyToVideoComment(id, videoId, commentId, text),
+        onSuccess: () => {
+            setReplyStatus({ ok: true, text: 'Reply posted!' });
+            setReplyingTo(null);
+            setReplyText('');
+        },
+        onError: (err) => {
+            setReplyStatus({ ok: false, text: err?.response?.data?.message || 'Failed to post reply.' });
+        },
+    });
 
     const { data, isLoading, isError, error } = useQuery({
         queryKey: ['social-video-analytics', id, videoId],
@@ -208,6 +224,11 @@ export default function VideoAnalytics() {
 
             <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
                 <h2 className="text-base font-semibold text-gray-900">Top Comments ({comments.length})</h2>
+                {replyStatus && (
+                    <div className={`rounded-lg border px-3 py-2 text-xs ${replyStatus.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                        {replyStatus.text}
+                    </div>
+                )}
                 {comments.length === 0 ? (
                     <p className="text-sm text-gray-500">No comments available.</p>
                 ) : (
@@ -218,18 +239,61 @@ export default function VideoAnalytics() {
                                     <img src={c.author_avatar} alt="" className="h-8 w-8 rounded-full flex-shrink-0" />
                                 )}
                                 <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2 text-xs">
-                                        <span className="font-semibold text-gray-900">{c.author}</span>
-                                        {c.published_at && (
-                                            <span className="text-gray-400">
-                                                {new Date(c.published_at).toLocaleDateString()}
-                                            </span>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-semibold text-gray-900">{c.author}</span>
+                                            {c.published_at && (
+                                                <span className="text-gray-400">
+                                                    {new Date(c.published_at).toLocaleDateString()}
+                                                </span>
+                                            )}
+                                            {c.likes > 0 && <span className="text-gray-500">👍 {c.likes}</span>}
+                                        </div>
+                                        {(account.platform === 'youtube' || account.platform === 'instagram') && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setReplyingTo(replyingTo === c.id ? null : c.id);
+                                                    setReplyText('');
+                                                    setReplyStatus(null);
+                                                }}
+                                                className="font-medium text-indigo-600 hover:underline"
+                                            >
+                                                {replyingTo === c.id ? 'Cancel' : 'Reply'}
+                                            </button>
                                         )}
-                                        {c.likes > 0 && <span className="text-gray-500">👍 {c.likes}</span>}
                                     </div>
                                     <p className="mt-1 whitespace-pre-line text-sm text-gray-700 break-words">
                                         {c.text}
                                     </p>
+                                    {replyingTo === c.id && (
+                                        <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                if (replyText.trim()) {
+                                                    replyMut.mutate({ commentId: c.id, text: replyText.trim() });
+                                                }
+                                            }}
+                                            className="mt-2 flex flex-wrap gap-2"
+                                        >
+                                            <input
+                                                type="text"
+                                                required
+                                                autoFocus
+                                                value={replyText}
+                                                onChange={(e) => setReplyText(e.target.value)}
+                                                placeholder={`Reply to ${c.author}…`}
+                                                className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-xs"
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={!replyText.trim() || replyMut.isPending}
+                                                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                            >
+                                                {replyMut.isPending ? 'Sending…' : 'Send Reply'}
+                                            </button>
+                                        </form>
+                                    )}
                                 </div>
                             </div>
                         ))}

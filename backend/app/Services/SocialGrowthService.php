@@ -767,11 +767,13 @@ class SocialGrowthService
 
         $dayStats = collect($byDay)->map($finalize)->sort($sortByPerf)->values()->all();
         $hourStats = collect($byHour)->map($finalize)->sort($sortByPerf)->values()->all();
-        $topSlots = collect($bySlot)->map(function ($row) use ($finalize) {
+        $allSlots = collect($bySlot)->map(function ($row) use ($finalize) {
             $f = $finalize($row);
             $f['label'] = "{$f['day']} {$f['time_label']}";
             return $f;
-        })->sort($sortByPerf)->take(5)->values()->all();
+        })->sort($sortByPerf)->values()->all();
+
+        $topSlots = array_slice($allSlots, 0, 5);
 
         return [
             'source' => 'historical_analytics',
@@ -779,6 +781,7 @@ class SocialGrowthService
             'timezone' => $displayTimezone,
             'sample_size' => count($samples),
             'top_slots' => $topSlots,
+            'slots' => $allSlots,
             'by_day' => $dayStats,
             'by_hour' => $hourStats,
         ];

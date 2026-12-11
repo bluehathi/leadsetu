@@ -97,6 +97,7 @@ Route::prefix('v1')->group(function () {
         Route::get('social/accounts/{social_account}/analytics', [V1\SocialAccountController::class, 'analytics']);
         Route::get('social/accounts/{social_account}/videos/{videoId}/analytics', [V1\SocialAccountController::class, 'videoAnalytics']);
         Route::get('social/accounts/{social_account}/videos/{videoId}/retention', [V1\SocialAccountController::class, 'videoRetention']);
+        Route::post('social/accounts/{social_account}/videos/{videoId}/comments/reply', [V1\SocialAccountController::class, 'replyToComment']);
         Route::apiResource('social/accounts', V1\SocialAccountController::class)->parameters(['accounts' => 'social_account']);
         Route::post('social/contents/optimize', [V1\SocialContentController::class, 'optimize']);
         Route::post('social/contents/{social_content}/publish-from-drive', [V1\GoogleDriveController::class, 'publishToYouTube']);

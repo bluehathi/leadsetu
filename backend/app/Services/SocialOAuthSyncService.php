@@ -1863,4 +1863,65 @@ class SocialOAuthSyncService
             'total_processed' => count($syncedItems),
         ];
     }
+
+    /**
+     * Reply to a YouTube comment or Instagram comment.
+     */
+    public function replyToMediaComment(SocialAccount $account, string $commentId, string $text): array
+    {
+        $text = trim($text);
+        if ($text === '') {
+            throw new RuntimeException('Reply text cannot be empty.');
+        }
+
+        if ($account->platform === 'youtube') {
+            $token = $this->ensureFreshYouTubeToken($account);
+            if (! $token) {
+                throw new RuntimeException('YouTube token is missing or expired. Please reconnect your channel.');
+            }
+
+            $resp = Http::withToken($token)->post('https://www.googleapis.com/youtube/v3/comments?part=snippet', [
+                'snippet' => [
+                    'parentId' => $commentId,
+                    'textOriginal' => mb_substr($text, 0, 10000),
+                ],
+            ]);
+
+            if (! $resp->successful()) {
+                throw new RuntimeException($resp->json('error.message') ?: 'Failed to post YouTube comment reply.');
+            }
+
+            return [
+                'id' => (string) ($resp->json('id') ?? ''),
+                'parent_id' => $commentId,
+                'text' => $text,
+                'platform' => 'youtube',
+            ];
+        }
+
+        if ($account->platform === 'instagram') {
+            if (! $account->access_token) {
+                throw new RuntimeException('Instagram token is missing. Please reconnect your Instagram account.');
+            }
+
+            $version = config('services.instagram.graph_version', 'v21.0');
+            $resp = Http::post("https://graph.facebook.com/{$version}/{$commentId}/replies", [
+                'message' => mb_substr($text, 0, 2200),
+                'access_token' => $account->access_token,
+            ]);
+
+            if (! $resp->successful()) {
+                throw new RuntimeException($resp->json('error.message') ?: 'Failed to post Instagram comment reply.');
+            }
+
+            return [
+                'id' => (string) ($resp->json('id') ?? ''),
+                'parent_id' => $commentId,
+                'text' => $text,
+                'platform' => 'instagram',
+            ];
+        }
+
+        throw new RuntimeException('Comment replies are supported for YouTube and Instagram.');
+    }
 }

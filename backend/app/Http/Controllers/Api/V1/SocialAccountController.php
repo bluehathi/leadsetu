@@ -133,6 +133,25 @@ class SocialAccountController extends Controller implements HasMiddleware
         }
     }
 
+    public function replyToComment(Request $request, SocialAccount $socialAccount, string $videoId): JsonResponse
+    {
+        Gate::authorize('update', $socialAccount);
+
+        $validated = $request->validate([
+            'comment_id' => ['required', 'string', 'max:255'],
+            'text' => ['required', 'string', 'max:2200'],
+        ]);
+
+        try {
+            $reply = $this->oauthSync->replyToMediaComment($socialAccount, $validated['comment_id'], $validated['text']);
+            $this->audit->log('social_comment_replied', $socialAccount, "Replied to {$socialAccount->platform} comment {$validated['comment_id']} on {$videoId}");
+
+            return response()->json(['data' => $reply], 201);
+        } catch (Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
     public function update(UpdateSocialAccountRequest $request, SocialAccount $socialAccount): JsonResponse
     {
         $socialAccount->update($request->validated());

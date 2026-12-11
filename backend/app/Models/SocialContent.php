@@ -13,7 +13,7 @@ class SocialContent extends Model
 
     public const PLATFORMS = ['youtube', 'instagram', 'facebook'];
     public const TYPES = ['video', 'short', 'reel', 'post', 'carousel'];
-    public const STATUSES = ['idea', 'draft', 'scheduled', 'published'];
+    public const STATUSES = ['idea', 'competitor_idea', 'draft', 'scheduled', 'published'];
     public const TRIAL_STRATEGIES = ['SS_PERFORMANCE', 'MANUAL'];
 
     protected $fillable = [

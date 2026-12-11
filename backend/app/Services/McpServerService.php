@@ -175,7 +175,7 @@ class McpServerService
                         'social_account_id' => ['type' => 'integer', 'description' => 'Filter by SocialAccount ID from list_social_accounts'],
                         'brand_id' => ['type' => 'integer', 'description' => 'Filter by SocialBrand ID from list_social_brands'],
                         'platform' => ['type' => 'string', 'description' => 'Filter by platform: youtube, instagram, facebook'],
-                        'status' => ['type' => 'string', 'description' => 'Filter by stage: idea, draft, scheduled, published'],
+                        'status' => ['type' => 'string', 'description' => 'Filter by stage: idea, competitor_idea, draft, scheduled, published'],
                         'search' => ['type' => 'string', 'description' => 'Search by title or target keyword'],
                         'page' => ['type' => 'integer', 'description' => 'Page number (1-indexed, default 1)'],
                         'limit' => ['type' => 'integer', 'description' => 'Max rows per page (1-100, default 25)'],
@@ -254,7 +254,7 @@ class McpServerService
                             'trial_graduation_strategy' => ['type' => 'string', 'description' => 'Trial Reel graduation strategy: SS_PERFORMANCE (auto-graduate on performance, default) or MANUAL'],
                             'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'List of tags'],
                             'hashtags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'List of hashtags'],
-                            'status' => ['type' => 'string', 'description' => 'idea, draft, or scheduled (default: draft)'],
+                            'status' => ['type' => 'string', 'description' => 'idea, competitor_idea, draft, or scheduled (default: draft)'],
                             'scheduled_at' => ['type' => 'string', 'description' => 'Optional schedule datetime in workspace timezone (e.g. 2026-11-28 19:00:00 or ISO 8601 with offset)'],
                             'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID to link with this content'],
                             'drive_file_id' => ['type' => 'string', 'description' => 'Optional Google Drive video file ID from list_drive_files'],
@@ -516,6 +516,19 @@ class McpServerService
                         'required' => ['competitor_id'],
                     ],
                 ],
+                [
+                    'name' => 'reply_to_comment',
+                    'description' => 'Reply directly to a comment on a YouTube video or Instagram post/Reel.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'account_id' => ['type' => 'integer', 'description' => 'SocialAccount ID'],
+                            'comment_id' => ['type' => 'string', 'description' => 'Comment ID from get_video_analytics recent_comments'],
+                            'text' => ['type' => 'string', 'description' => 'Reply message text'],
+                        ],
+                        'required' => ['account_id', 'comment_id', 'text'],
+                    ],
+                ],
             ]);
         }
 
@@ -546,6 +559,7 @@ class McpServerService
             'delete_drive_file',
             'add_competitor',
             'remove_competitor',
+            'reply_to_comment',
         ];
         if (in_array($name, $writeTools, true) && ! $canWriteContent) {
             throw new InvalidArgumentException("Tool '{$name}' requires the 'content:write' scope. Enable Content Planner write access for this MCP token in LeadSetu Workspace.");
@@ -571,6 +585,7 @@ class McpServerService
             'get_competitor_details' => $this->getCompetitorDetails($args),
             'add_competitor' => $this->addCompetitor($args),
             'remove_competitor' => $this->removeCompetitor($args),
+            'reply_to_comment' => $this->replyToComment($args),
             'create_content_plan' => $this->createContentPlan($args),
             'update_content_plan' => $this->updateContentPlan($args),
             'delete_content_plan' => $this->deleteContentPlan($args),
@@ -991,7 +1006,7 @@ class McpServerService
             throw new InvalidArgumentException('title is required.');
         }
 
-        $status = in_array($args['status'] ?? 'draft', ['idea', 'draft', 'scheduled'], true)
+        $status = in_array($args['status'] ?? 'draft', ['idea', 'competitor_idea', 'draft', 'scheduled'], true)
             ? $args['status']
             : 'draft';
         $contentType = in_array($args['content_type'] ?? 'video', SocialContent::TYPES, true)
@@ -1664,5 +1679,17 @@ class McpServerService
         $competitor->delete();
 
         return ['deleted' => true, 'id' => $id, 'channel_name' => $name];
+    }
+
+    protected function replyToComment(array $args): array
+    {
+        $account = SocialAccount::findOrFail((int) ($args['account_id'] ?? 0));
+        $commentId = trim((string) ($args['comment_id'] ?? ''));
+        $text = trim((string) ($args['text'] ?? ''));
+
+        $reply = $this->socialSync->replyToMediaComment($account, $commentId, $text);
+        $this->audit->log('social_comment_replied', $account, "MCP replied to {$account->platform} comment {$commentId}");
+
+        return $reply;
     }
 }

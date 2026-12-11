@@ -9,6 +9,7 @@ import { useMe } from '../hooks/useMe';
 const STAGES = [
     { id: 'all', label: 'All' },
     { id: 'idea', label: 'Ideas' },
+    { id: 'competitor_idea', label: 'Competitor Ideas' },
     { id: 'draft', label: 'Drafts' },
     { id: 'scheduled', label: 'Scheduled' },
     { id: 'published', label: 'Published' },
@@ -76,6 +77,7 @@ export default function ContentPlannerTab({
         }
     }, [stageFilter, failedOnly, viewMode, sortBy, pageSize, search]);
     const [editingId, setEditingId] = useState(null);
+    const [trialOnly, setTrialOnly] = useState(false);
     const [aiSuggestion, setAiSuggestion] = useState(null);
     const [publishPrivacy, setPublishPrivacy] = useState({});
     const [drivePickerMode, setDrivePickerMode] = useState(null);
@@ -342,7 +344,7 @@ export default function ContentPlannerTab({
     }, [contents, brands, accounts, brandFilter]);
 
     const stageCounts = useMemo(() => {
-        const counts = { all: brandScopedContents.length, idea: 0, draft: 0, scheduled: 0, published: 0 };
+        const counts = { all: brandScopedContents.length, idea: 0, competitor_idea: 0, draft: 0, scheduled: 0, published: 0 };
         brandScopedContents.forEach((c) => {
             if (counts[c.status] !== undefined) counts[c.status]++;
         });
@@ -350,12 +352,31 @@ export default function ContentPlannerTab({
     }, [brandScopedContents]);
 
     const failedCount = useMemo(() => brandScopedContents.filter((c) => Boolean(c.publish_error)).length, [brandScopedContents]);
+    const trialCount = useMemo(() => brandScopedContents.filter((c) => c.platform === 'instagram' && c.is_trial_reel).length, [brandScopedContents]);
+    const trialComparison = useMemo(() => {
+        const pubReels = brandScopedContents.filter(
+            (c) => c.platform === 'instagram' && c.status === 'published' && ['reel', 'video'].includes(c.content_type)
+        );
+        const trials = pubReels.filter((c) => c.is_trial_reel);
+        const regular = pubReels.filter((c) => !c.is_trial_reel);
+        if (trials.length === 0) return null;
+        const avg = (arr, key) => (arr.length ? Math.round(arr.reduce((s, x) => s + (x[key] || 0), 0) / arr.length) : 0);
+        return {
+            trialCount: trials.length,
+            regularCount: regular.length,
+            trialAvgViews: avg(trials, 'views_count'),
+            regularAvgViews: avg(regular, 'views_count'),
+            trialAvgLikes: avg(trials, 'likes_count'),
+            regularAvgLikes: avg(regular, 'likes_count'),
+        };
+    }, [brandScopedContents]);
 
     const filteredContents = useMemo(() => {
         const q = search.trim().toLowerCase();
         const list = brandScopedContents.filter((item) => {
             if (stageFilter !== 'all' && item.status !== stageFilter) return false;
             if (failedOnly && !item.publish_error) return false;
+            if (trialOnly && !(item.platform === 'instagram' && item.is_trial_reel)) return false;
             if (q && !item.title.toLowerCase().includes(q) && !(item.target_keyword || '').toLowerCase().includes(q)) {
                 return false;
             }
@@ -376,7 +397,7 @@ export default function ContentPlannerTab({
             }
             return (b.id || 0) - (a.id || 0);
         });
-    }, [brandScopedContents, stageFilter, failedOnly, search, sortBy]);
+    }, [brandScopedContents, stageFilter, failedOnly, trialOnly, search, sortBy]);
 
     useEffect(() => {
         setPage(1);
@@ -846,6 +867,7 @@ export default function ContentPlannerTab({
                                                 className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
                                             >
                                                 <option value="idea">Idea</option>
+                                                <option value="competitor_idea">Competitor Idea</option>
                                                 <option value="draft">Draft</option>
                                                 <option value="scheduled">Scheduled</option>
                                                 <option value="published">Published</option>
@@ -1235,6 +1257,18 @@ export default function ContentPlannerTab({
                                 ⚠ Failed ({failedCount})
                             </button>
                         )}
+                        {trialCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setTrialOnly((v) => !v)}
+                                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${trialOnly
+                                    ? 'bg-pink-600 text-white shadow-sm'
+                                    : 'bg-pink-50 text-pink-700 hover:bg-pink-100'
+                                    }`}
+                            >
+                                🧪 Trial Reels ({trialCount})
+                            </button>
+                        )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -1289,6 +1323,20 @@ export default function ContentPlannerTab({
                             >
                                 {importIgMut.isPending ? 'Syncing IG…' : '↻ Sync IG Media'}
                             </button>
+                        )}
+                        {trialComparison && (
+                            <div className="w-full rounded-xl border border-pink-100 bg-pink-50/60 px-3.5 py-2 text-xs text-pink-950 flex flex-wrap items-center gap-3">
+                                <span className="font-semibold">🧪 Trial Reels vs Regular Reels (Published):</span>
+                                <span>
+                                    Trial ({trialComparison.trialCount}): <strong>{trialComparison.trialAvgViews.toLocaleString()}</strong> avg views ·{' '}
+                                    <strong>{trialComparison.trialAvgLikes.toLocaleString()}</strong> avg likes
+                                </span>
+                                <span className="text-pink-300">|</span>
+                                <span>
+                                    Regular ({trialComparison.regularCount}): <strong>{trialComparison.regularAvgViews.toLocaleString()}</strong> avg views ·{' '}
+                                    <strong>{trialComparison.regularAvgLikes.toLocaleString()}</strong> avg likes
+                                </span>
+                            </div>
                         )}
                         <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">
                             <button

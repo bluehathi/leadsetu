@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 import ContentPlannerTab from '../components/ContentPlannerTab';
 import GoogleDriveTab from '../components/GoogleDriveTab';
+import BestTimesHeatmap from '../components/BestTimesHeatmap';
 import { useMe } from '../hooks/useMe';
 
 const TABS = [
@@ -391,6 +392,52 @@ export default function SocialStudio() {
             invalidateAll();
         },
     });
+
+    const adaptCompVideoMut = useMutation({
+        mutationFn: async ({ competitor, video }) => {
+            const targetAcc =
+                accounts.find((a) => String(a.id) === String(competitor.social_account_id)) ||
+                accounts.find((a) => a.platform === competitor.platform) ||
+                accounts[0];
+            if (!targetAcc) {
+                throw new Error('Connect a social account first to save Competitor Ideas.');
+            }
+            const isLong = video.duration_seconds && video.duration_seconds > 60;
+            const contentType =
+                targetAcc.platform === 'youtube'
+                    ? isLong
+                        ? 'video'
+                        : 'short'
+                    : targetAcc.platform === 'instagram'
+                      ? 'reel'
+                      : 'post';
+
+            return socialApi.createContent({
+                social_account_id: targetAcc.id,
+                platform: targetAcc.platform,
+                content_type: contentType,
+                title: video.title || 'Competitor Idea',
+                description: [
+                    `Inspired by ${competitor.channel_name} (${competitor.handle})`,
+                    video.url ? `Reference: ${video.url}` : null,
+                    `Original stats: ${(video.views || 0).toLocaleString()} views · ${(video.likes || 0).toLocaleString()} likes`,
+                ]
+                    .filter(Boolean)
+                    .join('\n'),
+                thumbnail_url: video.thumbnail_url || null,
+                status: 'competitor_idea',
+            });
+        },
+        onSuccess: (created) => {
+            setCompError('');
+            setAdaptedNotice(`Saved "${created.title}" to Content Planner → Competitor Ideas!`);
+            invalidateAll();
+        },
+        onError: (err) => {
+            setCompError(err?.response?.data?.message || err?.message || 'Unable to save Competitor Idea.');
+        },
+    });
+    const [adaptedNotice, setAdaptedNotice] = useState('');
 
     const deleteCompMut = useMutation({
         mutationFn: socialApi.deleteCompetitor,
@@ -1085,6 +1132,10 @@ export default function SocialStudio() {
                             ) : null}
                         </div>
                     )}
+
+                    <div className="lg:col-span-3">
+                        <BestTimesHeatmap brandFilter={brandFilter} platformFilter={platformFilter} />
+                    </div>
                 </div>
             )}
 
@@ -1229,6 +1280,10 @@ export default function SocialStudio() {
                             </table>
                         </div>
                     )}
+
+                    <div className="lg:col-span-3">
+                        <BestTimesHeatmap brandFilter={brandFilter} platformFilter={platformFilter} />
+                    </div>
                 </div>
             )}
 
@@ -1379,6 +1434,21 @@ export default function SocialStudio() {
                     )}
 
                     <div className="space-y-3 lg:col-span-2">
+                        {adaptedNotice && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-green-200 bg-green-50 px-3.5 py-2 text-xs text-green-800">
+                                <span>✓ {adaptedNotice}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAdaptedNotice('');
+                                        setTab('content');
+                                    }}
+                                    className="font-semibold text-green-900 underline"
+                                >
+                                    Open Content Planner →
+                                </button>
+                            </div>
+                        )}
                         {competitors.length === 0 ? (
                             <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
                                 <p className="text-sm font-medium text-gray-700">No competitors tracked yet</p>
@@ -1536,6 +1606,16 @@ export default function SocialStudio() {
                                                                 </div>
                                                             </div>
                                                         </div>
+                                                        {can('create_social_contents') && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={adaptCompVideoMut.isPending}
+                                                                onClick={() => adaptCompVideoMut.mutate({ competitor: c, video: v })}
+                                                                className="flex-shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                                                            >
+                                                                ⚡ Adapt
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 ))}
                                             </div>
