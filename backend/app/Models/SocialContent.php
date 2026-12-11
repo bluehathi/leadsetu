@@ -14,6 +14,7 @@ class SocialContent extends Model
     public const PLATFORMS = ['youtube', 'instagram', 'facebook'];
     public const TYPES = ['video', 'short', 'reel', 'post', 'carousel'];
     public const STATUSES = ['idea', 'draft', 'scheduled', 'published'];
+    public const TRIAL_STRATEGIES = ['SS_PERFORMANCE', 'MANUAL'];
 
     protected $fillable = [
         'social_account_id',
@@ -24,6 +25,8 @@ class SocialContent extends Model
         'first_comment',
         'pin_first_comment',
         'contains_ai_content',
+        'is_trial_reel',
+        'trial_graduation_strategy',
         'hook',
         'script',
         'tags',
@@ -69,6 +72,7 @@ class SocialContent extends Model
         'pre_publish_checked_at' => 'datetime',
         'pin_first_comment' => 'boolean',
         'contains_ai_content' => 'boolean',
+        'is_trial_reel' => 'boolean',
         'seo_score' => 'integer',
         'views_count' => 'integer',
         'likes_count' => 'integer',

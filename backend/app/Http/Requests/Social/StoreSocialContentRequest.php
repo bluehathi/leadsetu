@@ -30,6 +30,8 @@ class StoreSocialContentRequest extends FormRequest
             'first_comment' => ['nullable', 'string', 'max:2000'],
             'pin_first_comment' => ['sometimes', 'boolean'],
             'contains_ai_content' => ['sometimes', 'boolean'],
+            'is_trial_reel' => ['sometimes', 'boolean'],
+            'trial_graduation_strategy' => ['nullable', Rule::in(SocialContent::TRIAL_STRATEGIES)],
             'hook' => ['nullable', 'string', 'max:1000'],
             'script' => ['nullable', 'string', 'max:20000'],
             'tags' => ['nullable', 'array', 'max:30'],

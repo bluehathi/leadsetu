@@ -250,6 +250,8 @@ class McpServerService
                             'first_comment' => ['type' => 'string', 'description' => 'Optional first comment to post automatically on publish'],
                             'pin_first_comment' => ['type' => 'boolean', 'description' => 'Whether to mark the first comment as pinned (default true)'],
                             'contains_ai_content' => ['type' => 'boolean', 'description' => 'Mark true if content is AI-generated/altered (applies YouTube Altered Content & Instagram AI Info label)'],
+                            'is_trial_reel' => ['type' => 'boolean', 'description' => 'Instagram Reels only: publish as a Trial Reel (shown to non-followers first)'],
+                            'trial_graduation_strategy' => ['type' => 'string', 'description' => 'Trial Reel graduation strategy: SS_PERFORMANCE (auto-graduate on performance, default) or MANUAL'],
                             'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'List of tags'],
                             'hashtags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'List of hashtags'],
                             'status' => ['type' => 'string', 'description' => 'idea, draft, or scheduled (default: draft)'],
@@ -273,6 +275,8 @@ class McpServerService
                             'target_keyword' => ['type' => 'string'],
                             'hook' => ['type' => 'string'],
                             'description' => ['type' => 'string'],
+                            'is_trial_reel' => ['type' => 'boolean'],
+                            'trial_graduation_strategy' => ['type' => 'string', 'description' => 'SS_PERFORMANCE or MANUAL'],
                             'first_comment' => ['type' => 'string'],
                             'pin_first_comment' => ['type' => 'boolean'],
                             'contains_ai_content' => ['type' => 'boolean', 'description' => 'Mark true if content is AI-generated/altered'],
@@ -323,6 +327,8 @@ class McpServerService
                             'name' => ['type' => 'string', 'description' => 'Brand name (e.g. Krishna Motivation)'],
                             'niche' => ['type' => 'string', 'description' => 'Optional brand niche'],
                             'description' => ['type' => 'string'],
+                            'is_trial_reel' => ['type' => 'boolean'],
+                            'trial_graduation_strategy' => ['type' => 'string', 'description' => 'SS_PERFORMANCE or MANUAL'],
                             'made_for_kids' => ['type' => 'boolean', 'description' => 'YouTube COPPA setting for this brand (defaults to false)'],
                             'account_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Optional SocialAccount IDs to link to this brand'],
                         ],
@@ -890,7 +896,7 @@ class McpServerService
             ->offset(($page - 1) * $limit)
             ->limit($limit)
             ->get([
-                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url',
+                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url',
             ])
             ->map(function (SocialContent $item) use ($tz) {
                 $arr = $item->toArray();
@@ -1003,6 +1009,10 @@ class McpServerService
             'first_comment' => $args['first_comment'] ?? null,
             'pin_first_comment' => array_key_exists('pin_first_comment', $args) ? (bool) $args['pin_first_comment'] : true,
             'contains_ai_content' => (bool) ($args['contains_ai_content'] ?? false),
+            'is_trial_reel' => (bool) ($args['is_trial_reel'] ?? false),
+            'trial_graduation_strategy' => in_array($args['trial_graduation_strategy'] ?? '', SocialContent::TRIAL_STRATEGIES, true)
+                ? $args['trial_graduation_strategy']
+                : 'SS_PERFORMANCE',
             'tags' => is_array($args['tags'] ?? null) ? array_values($args['tags']) : [],
             'hashtags' => is_array($args['hashtags'] ?? null) ? array_values($args['hashtags']) : [],
             'status' => $status,
@@ -1052,6 +1062,12 @@ class McpServerService
         if (array_key_exists('contains_ai_content', $args)) {
             $updates['contains_ai_content'] = (bool) $args['contains_ai_content'];
         }
+        if (array_key_exists('is_trial_reel', $args)) {
+            $updates['is_trial_reel'] = (bool) $args['is_trial_reel'];
+        }
+        if (isset($args['trial_graduation_strategy']) && in_array($args['trial_graduation_strategy'], SocialContent::TRIAL_STRATEGIES, true)) {
+            $updates['trial_graduation_strategy'] = $args['trial_graduation_strategy'];
+        }
         if (isset($args['content_type']) && in_array($args['content_type'], SocialContent::TYPES, true)) {
             $updates['content_type'] = $args['content_type'];
         }
@@ -1066,6 +1082,12 @@ class McpServerService
         }
         if (array_key_exists('contains_ai_content', $args)) {
             $updates['contains_ai_content'] = (bool) $args['contains_ai_content'];
+        }
+        if (array_key_exists('is_trial_reel', $args)) {
+            $updates['is_trial_reel'] = (bool) $args['is_trial_reel'];
+        }
+        if (isset($args['trial_graduation_strategy']) && in_array($args['trial_graduation_strategy'], SocialContent::TRIAL_STRATEGIES, true)) {
+            $updates['trial_graduation_strategy'] = $args['trial_graduation_strategy'];
         }
 
         $updates = array_merge($updates, $this->resolveDriveAttachments($args));
@@ -1273,6 +1295,12 @@ class McpServerService
         if (array_key_exists('contains_ai_content', $args)) {
             $updates['contains_ai_content'] = (bool) $args['contains_ai_content'];
         }
+        if (array_key_exists('is_trial_reel', $args)) {
+            $updates['is_trial_reel'] = (bool) $args['is_trial_reel'];
+        }
+        if (isset($args['trial_graduation_strategy']) && in_array($args['trial_graduation_strategy'], SocialContent::TRIAL_STRATEGIES, true)) {
+            $updates['trial_graduation_strategy'] = $args['trial_graduation_strategy'];
+        }
         if (! empty($args['drive_thumbnail_file_id'])) {
             $updates = array_merge($updates, $this->resolveDriveAttachments([
                 'drive_thumbnail_file_id' => $args['drive_thumbnail_file_id'],
@@ -1310,6 +1338,12 @@ class McpServerService
         }
         if (array_key_exists('contains_ai_content', $args)) {
             $updates['contains_ai_content'] = (bool) $args['contains_ai_content'];
+        }
+        if (array_key_exists('is_trial_reel', $args)) {
+            $updates['is_trial_reel'] = (bool) $args['is_trial_reel'];
+        }
+        if (isset($args['trial_graduation_strategy']) && in_array($args['trial_graduation_strategy'], SocialContent::TRIAL_STRATEGIES, true)) {
+            $updates['trial_graduation_strategy'] = $args['trial_graduation_strategy'];
         }
         if (! empty($updates)) {
             $merged = array_merge($content->toArray(), $updates);

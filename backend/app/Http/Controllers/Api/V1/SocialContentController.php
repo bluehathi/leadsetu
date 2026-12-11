@@ -234,6 +234,8 @@ class SocialContentController extends Controller implements HasMiddleware
             'first_comment' => $socialContent->first_comment,
             'pin_first_comment' => $socialContent->pin_first_comment,
             'contains_ai_content' => $socialContent->contains_ai_content,
+            'is_trial_reel' => $socialContent->is_trial_reel,
+            'trial_graduation_strategy' => $socialContent->trial_graduation_strategy ?: 'SS_PERFORMANCE',
             'hook' => $socialContent->hook,
             'script' => $socialContent->script,
             'tags' => $socialContent->tags ?? [],

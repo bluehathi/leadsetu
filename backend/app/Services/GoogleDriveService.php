@@ -682,6 +682,14 @@ class GoogleDriveService
         if ($content->contains_ai_content) {
             $containerParams['is_ai_generated'] = true;
         }
+        if ($isVideo && $content->is_trial_reel) {
+            $strategy = in_array($content->trial_graduation_strategy, SocialContent::TRIAL_STRATEGIES, true)
+                ? $content->trial_graduation_strategy
+                : 'SS_PERFORMANCE';
+            $containerParams['trial_params'] = [
+                'graduation_strategy' => $strategy,
+            ];
+        }
 
         $createResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media", $containerParams);
         if (! $createResp->successful() || ! ($creationId = $createResp->json('id'))) {

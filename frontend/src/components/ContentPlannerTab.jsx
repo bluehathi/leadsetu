@@ -411,6 +411,8 @@ export default function ContentPlannerTab({
             first_comment: contentForm.first_comment || null,
             pin_first_comment: contentForm.pin_first_comment ?? true,
             contains_ai_content: Boolean(contentForm.contains_ai_content),
+            is_trial_reel: selectedPlatform === 'instagram' ? Boolean(contentForm.is_trial_reel) : false,
+            trial_graduation_strategy: contentForm.trial_graduation_strategy || 'SS_PERFORMANCE',
             tags: splitList(contentForm.tagsText),
             hashtags: splitList(contentForm.hashtagsText),
             status: contentForm.status,
@@ -456,6 +458,8 @@ export default function ContentPlannerTab({
             first_comment: item.first_comment || '',
             pin_first_comment: item.pin_first_comment ?? true,
             contains_ai_content: Boolean(item.contains_ai_content),
+            is_trial_reel: Boolean(item.is_trial_reel),
+            trial_graduation_strategy: item.trial_graduation_strategy || 'SS_PERFORMANCE',
             tagsText: Array.isArray(item.tags) ? item.tags.join(', ') : '',
             hashtagsText: Array.isArray(item.hashtags) ? item.hashtags.join(' ') : '',
             status: item.status || 'draft',
@@ -838,6 +842,48 @@ export default function ContentPlannerTab({
                                             </div>
                                         </div>
                                     </label>
+
+                                    {selectedPlatform === 'instagram' && ['reel', 'video'].includes(contentForm.content_type) && (
+                                        <div className="space-y-2 rounded-xl border border-pink-200 bg-pink-50/50 p-3 text-xs">
+                                            <label className="flex cursor-pointer items-start gap-2.5">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(contentForm.is_trial_reel)}
+                                                    onChange={(e) =>
+                                                        setContentForm({
+                                                            ...contentForm,
+                                                            is_trial_reel: e.target.checked,
+                                                            trial_graduation_strategy: contentForm.trial_graduation_strategy || 'SS_PERFORMANCE',
+                                                        })
+                                                    }
+                                                    className="mt-0.5"
+                                                />
+                                                <div>
+                                                    <div className="font-semibold text-gray-800">🧪 Publish as Trial Reel</div>
+                                                    <div className="text-[11px] text-gray-500">
+                                                        Shown to non-followers first to test hook &amp; retention (requires IG account Trial Reels eligibility).
+                                                    </div>
+                                                </div>
+                                            </label>
+                                            {contentForm.is_trial_reel && (
+                                                <div className="pl-6">
+                                                    <label className="mb-1 block text-[11px] font-medium text-gray-700">
+                                                        Graduation Strategy
+                                                    </label>
+                                                    <select
+                                                        value={contentForm.trial_graduation_strategy || 'SS_PERFORMANCE'}
+                                                        onChange={(e) =>
+                                                            setContentForm({ ...contentForm, trial_graduation_strategy: e.target.value })
+                                                        }
+                                                        className="w-full rounded-lg border border-pink-200 bg-white px-2.5 py-1.5 text-xs"
+                                                    >
+                                                        <option value="SS_PERFORMANCE">Auto-graduate by performance (SS_PERFORMANCE)</option>
+                                                        <option value="MANUAL">Manual graduation in Instagram app (MANUAL)</option>
+                                                    </select>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -1219,6 +1265,14 @@ export default function ContentPlannerTab({
                                             {item.contains_ai_content && (
                                                 <span className="rounded bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-700">
                                                     🤖 AI Label
+                                                </span>
+                                            )}
+                                            {item.platform === 'instagram' && item.is_trial_reel && (
+                                                <span
+                                                    className="rounded bg-pink-50 px-2 py-0.5 text-[11px] font-medium text-pink-700"
+                                                    title={`Trial Reel graduation: ${item.trial_graduation_strategy || 'SS_PERFORMANCE'}`}
+                                                >
+                                                    🧪 Trial Reel ({item.trial_graduation_strategy === 'MANUAL' ? 'Manual' : 'Auto'})
                                                 </span>
                                             )}
                                             {canManage ? (
