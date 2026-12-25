@@ -442,23 +442,22 @@ class SocialGrowthService
 
     public function convertIdeaToDraft(SocialIdea $idea, int $socialAccountId): SocialContent
     {
-        $platform = SocialAccount::findOrFail($socialAccountId)->platform;
-        $data = [
-            'platform' => $platform,
-            'title' => $idea->title,
-            'hook' => $idea->hook,
-            'target_keyword' => $idea->target_keyword,
-        ];
+        $content = $this->createDraft($socialAccountId, $idea->title, $idea->hook, $idea->target_keyword);
+        $idea->update(['status' => 'converted']);
 
-        $content = SocialContent::create($data + [
+        return $content;
+    }
+
+    public function createDraft(int $socialAccountId, string $title, ?string $hook = null, ?string $keyword = null): SocialContent
+    {
+        $platform = SocialAccount::findOrFail($socialAccountId)->platform;
+        $data = ['platform' => $platform, 'title' => $title, 'hook' => $hook, 'target_keyword' => $keyword];
+
+        return SocialContent::create($data + [
             'social_account_id' => $socialAccountId,
             'content_type' => $platform === 'youtube' ? 'video' : 'reel',
             'status' => 'draft',
         ] + $this->scoreContent($data));
-
-        $idea->update(['status' => 'converted']);
-
-        return $content;
     }
 
     /**

@@ -523,6 +523,11 @@ class SocialOAuthSyncService
             ])->save();
 
             $this->syncContentMetricsFromItems($account, $result['recent_items'] ?? []);
+            try {
+                app(SocialPerformanceService::class)->record($account, $result['recent_items'] ?? []);
+            } catch (\Throwable $e) {
+                report($e); // history must never break a sync
+            }
 
             $result['synced_at'] = $now->toIso8601String();
             $result['account'] = $account->fresh();
