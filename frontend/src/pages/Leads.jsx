@@ -8,6 +8,8 @@ import { useResourceList } from '../hooks/useResourceList';
 import { parseApiError } from '../lib/errors';
 import { PRIORITIES, SOURCES, STATUSES, label } from '../lib/leads';
 
+const LEAD_TONE = { new: 'bg-blue-50 text-blue-700', qualified: 'bg-amber-50 text-amber-900', won: 'bg-green-50 text-green-800', lost: 'bg-red-50 text-red-700' };
+
 const EMPTY = {
     name: '', email: '', phone: '', company_id: '', company: '', title: '', status: 'new', source: 'website',
     priority: 'Medium', deal_value: '', expected_close: '', tags: '', notes: '',
@@ -40,21 +42,21 @@ function Board({ search, mine, canEdit, onEdit }) {
     });
 
     return (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+        <div className="flex items-start gap-3 overflow-x-auto pb-3">
             {STATUSES.map((s, i) => {
                 const col = columns[i].data;
                 return (
-                    <div key={s.value} className="rounded-lg border bg-gray-100 p-2">
-                        <div className="mb-2 flex justify-between text-sm font-semibold">
+                    <div key={s.value} className="w-60 shrink-0 rounded-xl bg-gray-200/60 p-2">
+                        <div className="mb-2 flex justify-between px-1.5 text-sm font-medium">
                             {s.label}<span className="text-gray-500">{col?.meta?.total ?? 0}</span>
                         </div>
                         <div className="space-y-2">
                             {col?.data?.map((l) => (
-                                <div key={l.id} className="rounded-xl border border-gray-200 bg-white shadow-sm p-2 text-sm shadow-sm">
-                                    <button className="text-left font-medium text-blue-700 hover:underline" onClick={() => onEdit(l)}>{l.name}</button>
+                                <div key={l.id} className="rounded-lg border border-gray-200 bg-white p-3 text-sm">
+                                    <button className="text-left font-medium text-gray-900 hover:text-indigo-700" onClick={() => onEdit(l)}>{l.name}</button>
                                     <div className="text-xs text-gray-500">{l.company_name || '—'} · {l.qualification ?? ''}</div>
                                     {canEdit && (
-                                        <select className="mt-1 w-full rounded-lg border p-1 text-xs" value={l.status}
+                                        <select aria-label="Status" className="control mt-2 w-full" value={l.status}
                                             onChange={(e) => move.mutate({ id: l.id, status: e.target.value })}>
                                             {STATUSES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                                         </select>
@@ -118,14 +120,14 @@ export default function Leads() {
 
     const filters = (
         <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-            <select className="rounded-lg border p-2" value={status} onChange={(e) => { setStatus(e.target.value); state.setPage(1); }}>
+            <select className="control" value={status} onChange={(e) => { setStatus(e.target.value); state.setPage(1); }}>
                 <option value="">All statuses</option>
                 {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); state.setPage(1); }} /> Created by me</label>
-            <span className="ml-auto flex overflow-hidden rounded-lg border">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); state.setPage(1); }} /> Created by me</label>
+            <span className="ml-auto inline-flex rounded-lg bg-gray-200/70 p-0.5">
                 {['list', 'board'].map((v) => (
-                    <button key={v} onClick={() => setView(v)} className={`px-3 py-1 capitalize ${view === v ? 'bg-blue-600 text-white' : 'bg-white'}`}>{v}</button>
+                    <button key={v} onClick={() => setView(v)} className={`min-h-8 rounded-md px-3 text-xs font-medium capitalize ${view === v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'}`}>{v}</button>
                 ))}
             </span>
         </div>
@@ -139,7 +141,7 @@ export default function Leads() {
                         columns={[
                             { label: 'Name', render: (l) => l.name },
                             { label: 'Company', render: (l) => l.company_name },
-                            { label: 'Status', render: (l) => label(STATUSES, l.status) },
+                            { label: 'Status', render: (l) => <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ${LEAD_TONE[l.status] ?? 'bg-gray-100 text-gray-700'}`}>{label(STATUSES, l.status)}</span> },
                             { label: 'Score', render: (l) => (l.score != null ? `${l.score} (${l.qualification})` : null) },
                             { label: 'Deal value', render: (l) => l.deal_value },
                         ]}
@@ -148,7 +150,7 @@ export default function Leads() {
             ) : (
                 <div>
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                        <h1 className="text-xl font-semibold sm:text-2xl">Leads</h1>
+                        <h1 className="text-2xl font-semibold">Leads</h1>
                         {tableProps.canCreate && <Button onClick={() => open(null)}>New</Button>}
                     </div>
                     <input className={`${inputClass} mb-4 w-full sm:max-w-xs`} placeholder="Search…" value={state.search} onChange={(e) => state.setSearch(e.target.value)} />

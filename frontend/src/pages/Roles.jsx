@@ -80,7 +80,7 @@ export default function Roles() {
                                 {!can('view_permissions') && <p className="text-xs text-gray-500">You need the view_permissions permission to edit these.</p>}
                                 {grouped.map(([group, items]) => (
                                     <div key={group}>
-                                        <div className="text-xs font-semibold uppercase text-gray-500">{group.replace(/_/g, ' ')}</div>
+                                        <div className="text-xs font-semibold capitalize text-gray-500">{group.replace(/_/g, ' ')}</div>
                                         {items.map((p) => (
                                             <label key={p.id} className={`flex items-center gap-2 text-sm ${p.grantable ? '' : 'text-gray-400'}`}>
                                                 <input type="checkbox" disabled={!p.grantable && !values.permissions.includes(p.id)}

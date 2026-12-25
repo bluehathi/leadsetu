@@ -78,7 +78,7 @@ export default function ContentDetail() {
                                 type="button"
                                 onClick={() => preCheckMut.mutate()}
                                 disabled={preCheckMut.isPending}
-                                className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 {preCheckMut.isPending ? 'Checking…' : 'Check Ready'}
                             </button>
@@ -86,7 +86,7 @@ export default function ContentDetail() {
                                 type="button"
                                 onClick={() => duplicateMut.mutate()}
                                 disabled={duplicateMut.isPending}
-                                className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 Duplicate
                             </button>
@@ -105,7 +105,7 @@ export default function ContentDetail() {
                 </div>
             )}
 
-            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+            <div className="card p-4 sm:p-6">
                 <ContentViewBody
                     item={item}
                     workspaceTz={workspaceTz}

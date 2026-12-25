@@ -22,7 +22,7 @@ export default function ReelWatchTable({ accountId }) {
     const usual = data?.usual;
 
     return (
-        <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div className="space-y-3 card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 className="text-base font-semibold text-gray-900">How Reels hold viewers</h2>
@@ -36,7 +36,7 @@ export default function ReelWatchTable({ accountId }) {
                     aria-label="Period"
                     value={days}
                     onChange={(e) => setDays(Number(e.target.value))}
-                    className="rounded-lg border px-2.5 py-1.5 text-xs"
+                    className="control"
                 >
                     <option value={30}>Last 30 days</option>
                     <option value={90}>Last 90 days</option>
@@ -75,9 +75,9 @@ export default function ReelWatchTable({ accountId }) {
                                             >
                                                 {reel.title || 'Untitled Reel'}
                                             </Link>
-                                            <span className="text-xs text-gray-400">
+                                            <span className="text-xs text-gray-500">
                                                 {new Date(reel.published_at).toLocaleDateString()}
-                                                {reel.has_retention_graph ? ' · 📈 graph saved' : ''}
+                                                {reel.has_retention_graph ? ' · graph saved' : ''}
                                             </span>
                                         </td>
                                         <td className="px-3 py-2 text-right">{reel.views == null ? '—' : reel.views.toLocaleString()}</td>
@@ -85,7 +85,7 @@ export default function ReelWatchTable({ accountId }) {
                                         <td className="px-3 py-2 text-right">{show(reel.skip_rate_3s, '%')}</td>
                                         <td className="whitespace-nowrap px-3 py-2 text-right">
                                             {show(reel.avg_watch_seconds, 's')}
-                                            {reel.duration_seconds ? <span className="text-gray-400"> / {reel.duration_seconds}s</span> : ''}
+                                            {reel.duration_seconds ? <span className="text-gray-500"> / {reel.duration_seconds}s</span> : ''}
                                         </td>
                                         <td className="px-3 py-2 text-right">{show(reel.percent_watched, '%')}</td>
                                         <td className="px-3 py-2">

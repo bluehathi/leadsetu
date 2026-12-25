@@ -1,3 +1,5 @@
+import Icon from './icons';
+
 export default function PlatformPreviewCard({ form, account }) {
     const platform = account?.platform || form.platform || 'youtube';
     const handle = account?.handle || '@channel';
@@ -42,14 +44,14 @@ export default function PlatformPreviewCard({ form, account }) {
     return (
         <div className="space-y-3">
             {/* Platform limit checks */}
-            <div className="flex flex-wrap gap-1.5 text-[11px]">
+            <div className="flex flex-wrap gap-1.5 text-xs">
                 {platform === 'youtube' && (
                     <span
                         className={`rounded-full px-2.5 py-0.5 font-medium ${
                             title.length > 100 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'
                         }`}
                     >
-                        YT Title: {title.length}/100 chars {title.length > 100 ? '⚠ Too long' : ''}
+                        YT Title: {title.length}/100 chars {title.length > 100 ? '(too long)' : ''}
                     </span>
                 )}
                 {platform === 'instagram' && (
@@ -58,26 +60,26 @@ export default function PlatformPreviewCard({ form, account }) {
                             combinedCaption.length > 2200 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'
                         }`}
                     >
-                        IG Caption: {combinedCaption.length}/2,200 chars {combinedCaption.length > 2200 ? '⚠ Too long' : ''}
+                        IG Caption: {combinedCaption.length}/2,200 chars {combinedCaption.length > 2200 ? '(too long)' : ''}
                     </span>
                 )}
                 {form.scheduled_at && (
                     <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
-                        📅 {new Date(form.scheduled_at).toLocaleString()}
+                        {new Date(form.scheduled_at).toLocaleString()}
                     </span>
                 )}
             </div>
 
             {platform === 'youtube' && (
-                <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                <div className="overflow-hidden card">
                     <div
                         className={`flex flex-col items-center justify-center bg-gray-900 p-4 text-center text-white ${
                             isShortOrReel ? 'mx-auto aspect-[9/16] max-h-64 w-44 rounded-b-xl' : 'aspect-video w-full'
                         }`}
                     >
-                        <div className="text-2xl">{form.drive_file_id ? '🎬' : '▶️'}</div>
-                        <div className="mt-1 line-clamp-2 text-[11px] text-gray-300">{mediaLabel}</div>
-                        <span className="mt-2 rounded bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase">
+                        <div className="text-2xl"><Icon name={form.drive_file_id ? 'film' : 'play'} className="h-6 w-6" /></div>
+                        <div className="mt-1 line-clamp-2 text-xs text-gray-300">{mediaLabel}</div>
+                        <span className="mt-2 rounded bg-red-600 px-2 py-0.5 text-xs font-semibold capitalize">
                             YouTube {form.content_type}
                         </span>
                     </div>
@@ -88,7 +90,7 @@ export default function PlatformPreviewCard({ form, account }) {
                             <span>·</span>
                             <span>{handle}</span>
                             {form.contains_ai_content && (
-                                <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800">
+                                <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-semibold text-gray-700">
                                     Altered / synthetic content
                                 </span>
                             )}
@@ -101,7 +103,7 @@ export default function PlatformPreviewCard({ form, account }) {
                         {tags.length > 0 && (
                             <div className="flex flex-wrap gap-1">
                                 {tags.slice(0, 8).map((t) => (
-                                    <span key={t} className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">
+                                    <span key={t} className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
                                         {t}
                                     </span>
                                 ))}
@@ -112,26 +114,26 @@ export default function PlatformPreviewCard({ form, account }) {
             )}
 
             {platform === 'instagram' && (
-                <div className="mx-auto max-w-sm overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                <div className="mx-auto max-w-sm overflow-hidden card">
                     <div className="flex items-center justify-between border-b border-gray-100 px-3.5 py-2.5">
                         <div className="flex items-center gap-2">
-                            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-[10px] font-bold text-white">
+                            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gray-800 text-xs font-semibold text-white">
                                 IG
                             </div>
                             <div>
                                 <div className="text-xs font-semibold text-gray-900">{handle}</div>
                                 {form.contains_ai_content && (
-                                    <div className="text-[10px] font-medium text-purple-700">✨ AI info</div>
+                                    <div className="text-xs font-medium text-gray-700">AI info</div>
                                 )}
                             </div>
                         </div>
-                        <span className="rounded bg-pink-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-pink-700">
+                        <span className="rounded bg-gray-100 px-2 py-0.5 text-xs font-semibold capitalize text-gray-700">
                             {form.content_type}
                         </span>
                     </div>
                     <div className="flex aspect-[4/5] max-h-60 w-full flex-col items-center justify-center bg-gray-900 p-4 text-center text-white">
-                        <div className="text-2xl">{!isCarousel && form.drive_file_id ? '🎞️' : '🖼️'}</div>
-                        <div className="mt-1 line-clamp-2 text-[11px] text-gray-300">{mediaLabel}</div>
+                        <div className="text-2xl"><Icon name={!isCarousel && form.drive_file_id ? 'film' : 'image'} className="h-6 w-6" /></div>
+                        <div className="mt-1 line-clamp-2 text-xs text-gray-300">{mediaLabel}</div>
                     </div>
                     <div className="space-y-1.5 p-3.5 text-xs">
                         <div className="whitespace-pre-line text-gray-800 line-clamp-5">
@@ -143,20 +145,20 @@ export default function PlatformPreviewCard({ form, account }) {
             )}
 
             {platform === 'facebook' && (
-                <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                <div className="overflow-hidden card">
                     <div className="flex items-center justify-between px-3.5 pt-3">
                         <div className="flex items-center gap-2">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
                                 FB
                             </div>
                             <div>
                                 <div className="text-xs font-semibold text-gray-900">{accountName}</div>
-                                <div className="text-[10px] text-gray-400">
-                                    {form.scheduled_at ? `Scheduled · ${new Date(form.scheduled_at).toLocaleDateString()}` : 'Just now · 🌐'}
+                                <div className="text-xs text-gray-500">
+                                    {form.scheduled_at ? `Scheduled · ${new Date(form.scheduled_at).toLocaleDateString()}` : 'Just now'}
                                 </div>
                             </div>
                         </div>
-                        <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-700">
+                        <span className="rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold capitalize text-blue-700">
                             {form.content_type}
                         </span>
                     </div>
@@ -165,8 +167,8 @@ export default function PlatformPreviewCard({ form, account }) {
                     </div>
                     {(fbPhotos > 0 || form.drive_file_id || form.drive_thumbnail_file_id) && (
                         <div className="flex aspect-video w-full flex-col items-center justify-center bg-gray-900 p-4 text-center text-white">
-                            <div className="text-2xl">{!fbPhotos && form.drive_file_id ? '🎬' : '🖼️'}</div>
-                            <div className="mt-1 line-clamp-2 text-[11px] text-gray-300">{mediaLabel}</div>
+                            <div className="text-2xl"><Icon name={!fbPhotos && form.drive_file_id ? 'film' : 'image'} className="h-6 w-6" /></div>
+                            <div className="mt-1 line-clamp-2 text-xs text-gray-300">{mediaLabel}</div>
                         </div>
                     )}
                 </div>
@@ -175,9 +177,9 @@ export default function PlatformPreviewCard({ form, account }) {
             {form.first_comment && (
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
                     <div className="flex items-center justify-between font-semibold text-gray-700">
-                        <span>💬 First Comment Preview</span>
+                        <span>First Comment Preview</span>
                         {form.pin_first_comment && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">📌 Pin Intent</span>
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Pin Intent</span>
                         )}
                     </div>
                     <p className="mt-1 whitespace-pre-line text-gray-700">{form.first_comment}</p>

@@ -5,19 +5,23 @@ import { humanize, money, when } from '../lib/format';
 import { STATUSES, label } from '../lib/leads';
 import { formatMoney } from '../lib/money';
 
-const ACCENTS = ['from-indigo-500 to-violet-500', 'from-sky-500 to-cyan-500', 'from-emerald-500 to-teal-500', 'from-amber-500 to-orange-500', 'from-rose-500 to-pink-500'];
-let cardIndex = 0;
-const Card = ({ title, value, hint }) => {
-    const accent = ACCENTS[cardIndex++ % ACCENTS.length];
-    return (
-        <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:shadow-md">
-            <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accent}`} />
-            <div className="text-xs font-medium uppercase tracking-wide text-gray-500">{title}</div>
-            <div className="mt-1 text-2xl font-bold">{value}</div>
-            {hint && <div className="mt-1 text-xs text-gray-500">{hint}</div>}
+const Figure = ({ title, value, hint }) => (
+    <div>
+        <div className="text-xs text-gray-500">{title}</div>
+        <div className="mt-0.5 text-xl font-semibold tabular-nums tracking-tight text-gray-900">{value}</div>
+        {hint && <div className="mt-0.5 text-xs text-gray-500">{hint}</div>}
+    </div>
+);
+
+const Section = ({ title, to, linkLabel, className = '', children }) => (
+    <section className={`card p-5 ${className}`}>
+        <div className="mb-4 flex items-baseline justify-between gap-3">
+            <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+            {to && <Link to={to} className="link text-sm">{linkLabel}</Link>}
         </div>
-    );
-};
+        {children}
+    </section>
+);
 
 // Plain CSS bars: created vs won leads per month.
 function MonthlyBars({ months }) {
@@ -27,8 +31,8 @@ function MonthlyBars({ months }) {
             {months.map((m) => (
                 <div key={m.month} className="flex flex-1 flex-col items-center gap-1" title={`${m.created} created, ${m.won} won`}>
                     <div className="flex h-32 w-full items-end gap-1">
-                        <div className="w-1/2 rounded-t bg-blue-400" style={{ height: `${(m.created / max) * 100}%` }} />
-                        <div className="w-1/2 rounded-t bg-green-500" style={{ height: `${(m.won / max) * 100}%` }} />
+                        <div className="w-1/2 rounded-t-sm bg-indigo-500" style={{ height: `${(m.created / max) * 100}%` }} />
+                        <div className="w-1/2 rounded-t-sm bg-green-600" style={{ height: `${(m.won / max) * 100}%` }} />
                     </div>
                     <span className="text-xs text-gray-500">{m.label}</span>
                 </div>
@@ -41,61 +45,90 @@ export default function Dashboard() {
     const { data, isLoading, isError } = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.get });
     if (isLoading) return <p>Loading…</p>;
     if (isError) return <p className="text-sm text-red-600">Could not load the dashboard.</p>;
-    cardIndex = 0;
     const { leads, receivables, contacts, companies, campaigns, recent_activity: activity } = data;
 
+    const currency = receivables?.currency ?? 'INR';
+    const pipelineMax = leads ? Math.max(1, ...STATUSES.map((x) => leads.by_status[x.value] ?? 0)) : 1;
+
     return (
-        <div className="space-y-6">
+        <div className="space-y-5">
             <h1 className="text-2xl font-semibold">Dashboard</h1>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {receivables && <Card title="Outstanding" value={formatMoney(receivables.outstanding_minor, receivables.currency ?? 'INR')} hint={`${receivables.draft_count} draft invoices`} />}
-                {receivables && <Card title="Overdue" value={formatMoney(receivables.overdue_minor, receivables.currency ?? 'INR')} hint={`${receivables.overdue_count} invoices`} />}
-                {receivables && <Card title="Collected this month" value={formatMoney(receivables.collected_this_month_minor, receivables.currency ?? 'INR')} />}
-                {leads && <Card title="Leads" value={leads.total} hint={`${leads.new_this_month} new this month`} />}
-                {leads && <Card title="Conversion rate" value={`${leads.conversion_rate}%`} hint={`${leads.won} won`} />}
-                {leads && <Card title="Open pipeline" value={money(leads.open_pipeline_value)} hint="new, contacted, qualified" />}
-                {leads && <Card title="Won value" value={money(leads.won_value)} />}
-                {contacts && <Card title="Contacts" value={contacts.total} hint={`${contacts.unsubscribed} unsubscribed`} />}
-                {companies && <Card title="Companies" value={companies.total} />}
-                {campaigns && <Card title="Emails sent (30d)" value={campaigns.emails_sent_30d} hint={`${campaigns.open_rate_30d}% opened`} />}
-                {campaigns && <Card title="Campaigns" value={campaigns.total} />}
+            <div className="grid gap-5 xl:grid-cols-3">
+                <div className="space-y-5 xl:col-span-2">
+                    {receivables && (
+                        <Section title="Money">
+                            <div className="flex flex-wrap items-start gap-x-12 gap-y-4">
+                                <div>
+                                    <div className="text-xs text-gray-500">Outstanding</div>
+                                    <div className="text-4xl font-semibold tabular-nums tracking-tight text-gray-900">{formatMoney(receivables.outstanding_minor, currency)}</div>
+                                    <div className="mt-1 text-xs text-gray-500">{receivables.draft_count} draft invoices</div>
+                                </div>
+                                <Figure title="Overdue" value={formatMoney(receivables.overdue_minor, currency)} hint={`${receivables.overdue_count} invoices`} />
+                                <Figure title="Collected this month" value={formatMoney(receivables.collected_this_month_minor, currency)} />
+                            </div>
+                        </Section>
+                    )}
+
+                    {leads && (
+                        <Section title="Leads" to="/leads" linkLabel="Open leads">
+                            <div className="mb-6 flex flex-wrap gap-x-12 gap-y-4">
+                                <Figure title="Total" value={leads.total} hint={`${leads.new_this_month} new this month`} />
+                                <Figure title="Conversion rate" value={`${leads.conversion_rate}%`} hint={`${leads.won} won`} />
+                                <Figure title="Open pipeline" value={money(leads.open_pipeline_value)} hint="New, contacted, qualified" />
+                                <Figure title="Won value" value={money(leads.won_value)} />
+                            </div>
+                            <div className="mb-3 flex items-center gap-4 text-xs text-gray-600">
+                                <span className="font-medium text-gray-900">Per month</span>
+                                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-indigo-500" />Created</span>
+                                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-green-600" />Won</span>
+                            </div>
+                            <MonthlyBars months={leads.per_month} />
+                        </Section>
+                    )}
+                </div>
+
+                <div className="space-y-5">
+                    {leads && (
+                        <Section title="Pipeline by status">
+                            <ul className="space-y-3 text-sm">
+                                {STATUSES.map((s) => {
+                                    const n = leads.by_status[s.value] ?? 0;
+                                    return (
+                                        <li key={s.value}>
+                                            <div className="flex justify-between"><span className="text-gray-700">{label(STATUSES, s.value)}</span><span className="font-medium tabular-nums">{n}</span></div>
+                                            <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${(n / pipelineMax) * 100}%` }} /></div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </Section>
+                    )}
+                    {(contacts || companies || campaigns) && (
+                        <Section title="Audience and email">
+                            <div className="grid grid-cols-2 gap-x-6 gap-y-5">
+                                {contacts && <Figure title="Contacts" value={contacts.total} hint={`${contacts.unsubscribed} unsubscribed`} />}
+                                {companies && <Figure title="Companies" value={companies.total} />}
+                                {campaigns && <Figure title="Emails sent (30 days)" value={campaigns.emails_sent_30d} hint={`${campaigns.open_rate_30d}% opened`} />}
+                                {campaigns && <Figure title="Campaigns" value={campaigns.total} />}
+                            </div>
+                        </Section>
+                    )}
+                </div>
             </div>
 
-            {leads && (
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <section className="rounded-xl border border-gray-200 bg-white shadow-sm p-4">
-                        <h2 className="mb-3 font-medium">Leads per month <span className="ml-2 text-xs font-normal text-gray-500"><span className="text-blue-500">■</span> created <span className="text-green-600">■</span> won</span></h2>
-                        <MonthlyBars months={leads.per_month} />
-                    </section>
-                    <section className="rounded-xl border border-gray-200 bg-white shadow-sm p-4">
-                        <h2 className="mb-3 font-medium">Pipeline by status</h2>
-                        <ul className="space-y-1 text-sm">
-                            {STATUSES.map((s) => (
-                                <li key={s.value} className="flex justify-between"><span>{label(STATUSES, s.value)}</span><span>{leads.by_status[s.value] ?? 0}</span></li>
-                            ))}
-                        </ul>
-                        <Link to="/leads" className="mt-3 inline-block text-sm text-blue-600 hover:underline">Open leads →</Link>
-                    </section>
-                </div>
-            )}
-
             {activity && (
-                <section className="rounded-xl border border-gray-200 bg-white shadow-sm p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                        <h2 className="font-medium">Recent activity</h2>
-                        <Link to="/activity-logs" className="text-sm text-blue-600 hover:underline">View all</Link>
-                    </div>
+                <Section title="Recent activity" to="/activity-logs" linkLabel="View all">
                     {activity.length === 0 && <p className="text-sm text-gray-500">Nothing yet.</p>}
-                    <ul className="divide-y text-sm">
+                    <ul className="divide-y divide-gray-200 text-sm">
                         {activity.map((a) => (
-                            <li key={a.id} className="flex justify-between gap-4 py-2">
-                                <span>{a.user?.name ?? 'System'} · {a.description || humanize(a.action)}</span>
-                                <span className="shrink-0 text-gray-500">{when(a.created_at)}</span>
+                            <li key={a.id} className="flex justify-between gap-4 py-2.5">
+                                <span className="text-gray-700"><span className="font-medium text-gray-900">{a.user?.name ?? 'System'}</span> {a.description || humanize(a.action)}</span>
+                                <span className="shrink-0 text-xs text-gray-500">{when(a.created_at)}</span>
                             </li>
                         ))}
                     </ul>
-                </section>
+                </Section>
             )}
         </div>
     );

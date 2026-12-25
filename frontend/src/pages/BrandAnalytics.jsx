@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { socialApi } from '../api/social';
+import { PlatformTag } from '../components/studio';
 
 function platformBadge(platform) {
     if (platform === 'youtube') return 'bg-red-100 text-red-700';
     if (platform === 'facebook') return 'bg-blue-100 text-blue-700';
-    return 'bg-pink-100 text-pink-700';
+    return 'bg-gray-100 text-gray-700';
 }
 
 export default function BrandAnalytics() {
@@ -45,7 +46,7 @@ export default function BrandAnalytics() {
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <div className="flex items-center gap-2">
-                        <h1 className="text-2xl font-bold text-gray-900">{brand.name}</h1>
+                        <h1 className="text-2xl font-semibold text-gray-900">{brand.name}</h1>
                         <span className={`rounded px-2 py-0.5 text-xs ${source === 'live' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
                             {source === 'live' ? 'Live API' : 'DB Cache'}
                         </span>
@@ -58,14 +59,14 @@ export default function BrandAnalytics() {
                 <div className="flex items-center gap-2">
                     <Link
                         to="/social"
-                        className="rounded-lg border px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        className="btn btn-sm btn-secondary"
                     >
                         ← Growth Studio
                     </Link>
                     <button
                         onClick={() => refreshMut.mutate()}
                         disabled={refreshMut.isPending}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                        className="btn btn-sm btn-primary"
                     >
                         {refreshMut.isPending ? 'Refreshing All…' : 'Refresh All Channels'}
                     </button>
@@ -73,25 +74,25 @@ export default function BrandAnalytics() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Total Followers / Subs</div>
-                    <div className="mt-1 text-2xl font-bold">{totals.followers_count.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{totals.followers_count.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Total Views</div>
-                    <div className="mt-1 text-2xl font-bold">{totals.views_count.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{totals.views_count.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Total Posts / Videos</div>
-                    <div className="mt-1 text-2xl font-bold">{totals.posts_count.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{totals.posts_count.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Avg Engagement Rate</div>
-                    <div className="mt-1 text-2xl font-bold">{totals.avg_engagement_rate}%</div>
+                    <div className="mt-1 text-2xl font-semibold">{totals.avg_engagement_rate}%</div>
                 </div>
             </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="card p-5 space-y-3">
                 <h2 className="text-base font-semibold text-gray-900">Platform Breakdown</h2>
                 <div className="grid gap-3 md:grid-cols-3">
                     {channels.map((ch) => (
@@ -103,25 +104,23 @@ export default function BrandAnalytics() {
                             className="rounded-xl border border-gray-200 p-4 hover:border-indigo-300 hover:bg-indigo-50/20"
                         >
                             <div className="flex items-center justify-between gap-2">
-                                <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${platformBadge(ch.account.platform)}`}>
-                                    {ch.account.platform}
-                                </span>
-                                <span className="text-xs text-indigo-600">Details ↗</span>
+                                <PlatformTag platform={ch.account.platform} />
+                                <span className="text-xs text-indigo-600">Details</span>
                             </div>
                             <div className="mt-2 font-semibold text-gray-900">{ch.account.account_name}</div>
                             <div className="text-xs text-gray-500">{ch.account.handle}</div>
                             <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-gray-50 p-2 text-center text-xs">
                                 <div>
                                     <div className="text-gray-500">Followers</div>
-                                    <div className="font-bold">{(ch.summary?.followers_count ?? 0).toLocaleString()}</div>
+                                    <div className="font-semibold">{(ch.summary?.followers_count ?? 0).toLocaleString()}</div>
                                 </div>
                                 <div>
                                     <div className="text-gray-500">Views</div>
-                                    <div className="font-bold">{(ch.summary?.views_count ?? 0).toLocaleString()}</div>
+                                    <div className="font-semibold">{(ch.summary?.views_count ?? 0).toLocaleString()}</div>
                                 </div>
                                 <div>
                                     <div className="text-gray-500">Eng %</div>
-                                    <div className="font-bold">{ch.summary?.engagement_rate ?? 0}%</div>
+                                    <div className="font-semibold">{ch.summary?.engagement_rate ?? 0}%</div>
                                 </div>
                             </div>
                         </Link>
@@ -130,7 +129,7 @@ export default function BrandAnalytics() {
             </div>
 
             {topItems.length > 0 && (
-                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="card p-5 space-y-3">
                     <h2 className="text-base font-semibold text-gray-900">Top Content Across All Platforms</h2>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         {topItems.map((item) => (
@@ -142,10 +141,8 @@ export default function BrandAnalytics() {
                                 className="rounded-xl border border-gray-100 p-3 hover:border-indigo-200 hover:bg-indigo-50/20"
                             >
                                 <div className="mb-2 flex items-center justify-between gap-2">
-                                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${platformBadge(item.platform)}`}>
-                                        {item.platform}
-                                    </span>
-                                    <span className="text-[11px] text-gray-400">{item.account_name}</span>
+                                    <PlatformTag platform={item.platform} />
+                                    <span className="text-xs text-gray-500">{item.account_name}</span>
                                 </div>
                                 {item.thumbnail_url && (
                                     <img src={item.thumbnail_url} alt="" className="mb-2 aspect-video w-full rounded object-cover" />

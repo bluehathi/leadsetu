@@ -61,9 +61,9 @@ export default function McpAuthorize() {
 
     return (
         <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
-            <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-sm space-y-5">
+            <div className="w-full max-w-md card p-6 space-y-5">
                 <div>
-                    <h1 className="text-xl font-bold text-gray-900">Authorize AI Agent Access</h1>
+                    <h1 className="text-xl font-semibold text-gray-900">Authorize AI Agent Access</h1>
                     <p className="mt-1 text-xs text-gray-500">
                         Grant read-only MCP access to your LeadSetu workspace (CRM, Analytics, Content Planner, and cached Drive metadata).
                     </p>
@@ -84,7 +84,7 @@ export default function McpAuthorize() {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="Email"
-                            className="w-full rounded-lg border px-3 py-2 text-sm"
+                            className="control w-full"
                         />
                         <input
                             type="password"
@@ -92,12 +92,12 @@ export default function McpAuthorize() {
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="Password"
-                            className="w-full rounded-lg border px-3 py-2 text-sm"
+                            className="control w-full"
                         />
                         <button
                             type="submit"
                             disabled={submitting}
-                            className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                            className="btn btn-primary w-full"
                         >
                             {submitting ? 'Signing in…' : 'Sign In'}
                         </button>
@@ -133,7 +133,7 @@ export default function McpAuthorize() {
                                 type="button"
                                 onClick={handleApprove}
                                 disabled={submitting || !clientId || !redirectUri}
-                                className="flex-1 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                className="btn btn-primary flex-1"
                             >
                                 {submitting ? 'Authorizing…' : 'Approve & Connect'}
                             </button>
