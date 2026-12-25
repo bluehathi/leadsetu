@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 import ContentCalendarView from './ContentCalendarView';
+import CarouselSlides, { MAX_SLIDES } from './CarouselSlides';
 import DriveFilePickerModal from './DriveFilePickerModal';
 import PlatformPreviewCard from './PlatformPreviewCard';
 import { useMe } from '../hooks/useMe';
@@ -116,6 +117,8 @@ export default function ContentPlannerTab({
 
     const selectedAccount = accounts.find((a) => String(a.id) === String(effectiveAccountId)) || null;
     const selectedPlatform = selectedAccount?.platform || contentForm.platform || 'youtube';
+    const isCarousel = selectedPlatform === 'instagram' && contentForm.content_type === 'carousel';
+    const slides = contentForm.drive_media || [];
     const activeStrategy = selectedAccount?.growth_strategy || null;
 
     const splitList = (str) =>
@@ -480,6 +483,10 @@ export default function ContentPlannerTab({
             setErrorMsg('Please connect a YouTube or Instagram channel first.');
             return;
         }
+        if (isCarousel && contentForm.status === 'scheduled' && slides.length < 2) {
+            setErrorMsg('Add at least 2 slides before scheduling a carousel.');
+            return;
+        }
         const selectedAcc = accounts.find((a) => String(a.id) === String(effectiveAccountId));
         const payload = {
             social_account_id: Number(effectiveAccountId),
@@ -500,6 +507,7 @@ export default function ContentPlannerTab({
             scheduled_at: localInputToUtcIso(contentForm.scheduled_at),
             drive_folder_id: contentForm.drive_folder_id || null,
             drive_folder_name: contentForm.drive_folder_name || null,
+            ...(isCarousel ? { drive_media_ids: slides.map((slide) => slide.id) } : {}),
             ...(contentForm.drive_file_id
                 ? {
                     drive_file_id: contentForm.drive_file_id,
@@ -552,6 +560,7 @@ export default function ContentPlannerTab({
             drive_file_url: item.drive_file_url || null,
             drive_mime_type: item.drive_mime_type || null,
             drive_thumbnail_file_id: item.drive_thumbnail_file_id || null,
+            drive_media: item.drive_media || [],
             drive_thumbnail_name: item.drive_thumbnail_meta?.name || (item.drive_thumbnail_file_id ? 'Attached Drive Thumbnail' : null),
             drive_thumbnail_url: item.drive_thumbnail_meta?.thumbnail_url || item.thumbnail_url || null,
             drive_thumbnail_size: item.drive_thumbnail_meta?.size || null,
@@ -1037,22 +1046,34 @@ export default function ContentPlannerTab({
                                                 >
                                                     📁 {contentForm.drive_folder_id ? 'Change Folder' : 'Link Folder'}
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setDrivePickerMode('video')}
-                                                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                                                >
-                                                    🎬 {contentForm.drive_file_id ? 'Change Video' : 'Select Video'}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setDrivePickerMode('image')}
-                                                    className="rounded-lg border border-green-200 bg-white px-2.5 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
-                                                >
-                                                    🖼️ {contentForm.drive_thumbnail_file_id ? 'Change Thumb' : 'Select Thumb'}
-                                                </button>
+                                                {!isCarousel && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setDrivePickerMode('video')}
+                                                            className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                                                        >
+                                                            🎬 {contentForm.drive_file_id ? 'Change Video' : 'Select Video'}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setDrivePickerMode('image')}
+                                                            className="rounded-lg border border-green-200 bg-white px-2.5 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
+                                                        >
+                                                            🖼️ {contentForm.drive_thumbnail_file_id ? 'Change Thumb' : 'Select Thumb'}
+                                                        </button>
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
+
+                                        {isCarousel && (
+                                            <CarouselSlides
+                                                slides={slides}
+                                                onChange={(drive_media) => setContentForm((p) => ({ ...p, drive_media }))}
+                                                onAdd={() => setDrivePickerMode('slides')}
+                                            />
+                                        )}
 
                                         {contentForm.drive_folder_id && (
                                             <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
@@ -1085,7 +1106,7 @@ export default function ContentPlannerTab({
                                             </div>
                                         )}
 
-                                        {contentForm.drive_file_name && (
+                                        {!isCarousel && contentForm.drive_file_name && (
                                             <div className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900">
                                                 <span className="truncate">🎬 {contentForm.drive_file_name}</span>
                                                 <button
@@ -1106,7 +1127,7 @@ export default function ContentPlannerTab({
                                             </div>
                                         )}
 
-                                        {(contentForm.drive_thumbnail_name || contentForm.drive_thumbnail_file_id) && (
+                                        {!isCarousel && (contentForm.drive_thumbnail_name || contentForm.drive_thumbnail_file_id) && (
                                             <div className="space-y-1.5">
                                                 <div className="flex items-center justify-between gap-2.5 rounded-lg border border-green-200 bg-green-50 p-2 text-xs text-green-900">
                                                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -1708,7 +1729,7 @@ export default function ContentPlannerTab({
                                                 </button>
                                             </div>
                                         )}
-                                        {canManage && (item.drive_file_id || item.drive_thumbnail_file_id) && item.platform === 'instagram' && !item.instagram_media_id && canPublish(item) && (
+                                        {canManage && (item.content_type === 'carousel' ? item.drive_media?.length >= 2 : item.drive_file_id || item.drive_thumbnail_file_id) && item.platform === 'instagram' && !item.instagram_media_id && canPublish(item) && (
                                             <button
                                                 onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
                                                 disabled={publishMut.isPending}
@@ -1864,6 +1885,7 @@ export default function ContentPlannerTab({
                     mode={drivePickerMode}
                     initialFolderId={drivePickerMode !== 'folder' ? contentForm.drive_folder_id : null}
                     initialFolderName={drivePickerMode !== 'folder' ? contentForm.drive_folder_name : null}
+                    selectedIds={slides.map((slide) => slide.id)}
                     onClose={() => setDrivePickerMode(null)}
                     onSelect={(file) => {
                         if (drivePickerMode === 'folder') {
@@ -1872,6 +1894,17 @@ export default function ContentPlannerTab({
                                 drive_folder_id: file.id,
                                 drive_folder_name: file.name,
                             }));
+                        } else if (drivePickerMode === 'slides') {
+                            // Clicking a file again removes it.
+                            setContentForm((p) => {
+                                const current = p.drive_media || [];
+                                if (current.some((slide) => slide.id === file.id)) {
+                                    return { ...p, drive_media: current.filter((slide) => slide.id !== file.id) };
+                                }
+                                if (current.length >= MAX_SLIDES) return p;
+                                const { id, name, mime_type, thumbnail_url } = file;
+                                return { ...p, drive_media: [...current, { id, name, mime_type, thumbnail_url }] };
+                            });
                         } else if (drivePickerMode === 'video') {
                             if (file.is_folder) return;
                             const cleanTitle = file.name.replace(/\.[^.]+$/, '');

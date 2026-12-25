@@ -34,7 +34,8 @@ export default function PlatformPreviewCard({ form, account }) {
         .filter(Boolean)
         .join('\n\n');
 
-    const mediaLabel = form.drive_file_name || form.drive_thumbnail_name || 'No Google Drive media attached yet';
+    const isCarousel = form.content_type === 'carousel' && platform === 'instagram';
+    const mediaLabel = isCarousel ? `${form.drive_media?.length || 0} slides` : form.drive_file_name || form.drive_thumbnail_name || 'No Google Drive media attached yet';
     const isShortOrReel = ['short', 'reel'].includes(form.content_type);
 
     return (
@@ -128,7 +129,7 @@ export default function PlatformPreviewCard({ form, account }) {
                         </span>
                     </div>
                     <div className="flex aspect-[4/5] max-h-60 w-full flex-col items-center justify-center bg-gray-900 p-4 text-center text-white">
-                        <div className="text-2xl">{form.drive_file_id ? '🎞️' : '🖼️'}</div>
+                        <div className="text-2xl">{!isCarousel && form.drive_file_id ? '🎞️' : '🖼️'}</div>
                         <div className="mt-1 line-clamp-2 text-[11px] text-gray-300">{mediaLabel}</div>
                     </div>
                     <div className="space-y-1.5 p-3.5 text-xs">

@@ -17,6 +17,8 @@ export const socialApi = {
         api
             .get(`/social/accounts/${accountId}/videos/${videoId}/analytics`, { params: refresh ? { refresh: 1 } : {} })
             .then((r) => r.data.data),
+    getReelWatch: (accountId, days = 30) =>
+        api.get(`/social/accounts/${accountId}/reel-watch`, { params: { days } }).then((r) => r.data.data),
     getVideoRetention: (accountId, videoId, refresh = false, durationSeconds = null) =>
         api
             .get(`/social/accounts/${accountId}/videos/${videoId}/retention`, {
@@ -61,6 +63,8 @@ export const socialApi = {
 
     listIdeas: (params) => api.get('/social/ideas', { params }).then((r) => r.data.data),
     updateIdeaStatus: (id, status) => api.patch(`/social/ideas/${id}/status`, { status }).then((r) => r.data.data),
+    deleteIdea: (id) => api.delete(`/social/ideas/${id}`),
+    deleteTemplateIdeas: () => api.delete('/social/ideas/templates').then((r) => r.data.data),
     convertIdea: (id, social_account_id) => api.post(`/social/ideas/${id}/convert`, { social_account_id }).then((r) => r.data.data),
     getBestPostingTimes: (params) => api.get('/social/best-posting-times', { params }).then((r) => r.data.data),
 

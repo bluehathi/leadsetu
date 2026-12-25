@@ -378,4 +378,147 @@ class SocialPublishTest extends TestCase
         $this->assertSame('connected', $account->fresh()->status);
         $this->assertNull($account->fresh()->connection_error);
     }
+
+    // ---- carousels --------------------------------------------------------------------------
+
+    private function slide(int $n, string $mime = 'image/jpeg', ?int $size = 1000): array
+    {
+        return ['id' => "s{$n}", 'name' => "slide{$n}", 'mime_type' => $mime, 'size' => $size];
+    }
+
+    private function carousel(array $slides): SocialContent
+    {
+        return $this->item('instagram', ['content_type' => 'carousel', 'drive_file_id' => null, 'drive_mime_type' => null, 'drive_media' => $slides, 'contains_ai_content' => true]);
+    }
+
+    private function driveFile(string $id, string $mime, string $parent = 'folder'): void
+    {
+        (new \App\Models\GoogleDriveFile())->forceFill([
+            'workspace_id' => $this->user->workspace_id, 'drive_file_id' => $id, 'parent_folder_id' => $parent, 'name' => $id, 'mime_type' => $mime,
+            'is_folder' => false, 'is_video' => str_starts_with($mime, 'video/'), 'is_image' => str_starts_with($mime, 'image/'), 'size' => 10, 'synced_at' => now(),
+        ])->save();
+    }
+
+    public function test_carousel_publishes_every_slide_in_order_as_one_post(): void
+    {
+        $item = $this->carousel([$this->slide(1), $this->slide(2, 'video/mp4'), $this->slide(3, 'image/png'), $this->slide(4, 'image/jpeg', 9_000_000)]);
+        Http::fake([
+            '*/ext1/media_publish' => Http::response(['id' => 'm1']),
+            '*/ext1/media' => Http::sequence()->push(['id' => 'c1'])->push(['id' => 'c2'])->push(['id' => 'c3'])->push(['id' => 'c4'])->push(['id' => 'parent']),
+            '*/c2?*' => Http::sequence()->push(['status_code' => 'IN_PROGRESS'])->push(['status_code' => 'FINISHED']),
+            '*/m1?*' => Http::response(['permalink' => 'https://instagram.com/p/x']),
+            '*' => Http::response(['status_code' => 'FINISHED']),
+        ]);
+
+        $item = $this->tick($item);
+        $this->assertSame(['published', 'm1'], [$item->status, $item->instagram_media_id]);
+
+        $sent = Http::recorded(fn ($r) => str_ends_with($r->url(), '/ext1/media'))->map(fn ($x) => $x[0]->data())->values();
+        $this->assertCount(5, $sent);
+        $this->assertSame([false, null, true, true], $sent->take(4)->map(fn ($d) => isset($d['image_url']) ? str_contains($d['image_url'], 'format=jpg') : null)->all());
+        $this->assertSame('VIDEO', $sent[1]['media_type']);
+        foreach ($sent->take(4) as $child) {
+            $this->assertTrue($child['is_carousel_item']);
+            $this->assertArrayNotHasKey('caption', $child);
+            $this->assertArrayNotHasKey('is_ai_generated', $child);
+        }
+        $this->assertSame(['CAROUSEL', 'c1,c2,c3,c4', 'Hello', true], [$sent[4]['media_type'], $sent[4]['children'], $sent[4]['caption'], $sent[4]['is_ai_generated']]);
+        $this->assertSame(1, $this->sent('/media_publish'));
+    }
+
+    public function test_carousel_failures_name_the_slide_and_never_publish(): void
+    {
+        $item = $this->carousel([$this->slide(1), $this->slide(2)]);
+        Http::fake(['*/ext1/media' => Http::sequence()->push(['id' => 'c1'])->push(['error' => ['message' => 'Bad aspect ratio', 'code' => 36003]], 400)]);
+        $item = $this->tick($item);
+        $this->assertSame('failed', $item->publish_state);
+        $this->assertStringContainsString('Slide 2 (slide2): Bad aspect ratio', $item->publish_error);
+        $this->assertSame(0, $this->sent('/media_publish'));
+
+        $short = new SocialContent();
+        $short->forceFill($item->only(['workspace_id', 'social_account_id', 'platform', 'content_type']) + ['title' => 'x', 'status' => 'scheduled', 'scheduled_at' => now()->subMinute(), 'drive_media' => [$this->slide(1)]])->save();
+        $this->assertStringContainsString('at least 2 slides', $this->tick($short)->publish_error);
+    }
+
+    public function test_carousel_retry_after_the_parent_exists_does_not_upload_slides_again(): void
+    {
+        $item = $this->carousel([$this->slide(1), $this->slide(2)]);
+        Http::fake([
+            '*/ext1/media_publish' => Http::sequence()->push(['error' => ['message' => 'Busy', 'code' => 2]], 500)->push(['id' => 'm1']),
+            '*/ext1/media' => Http::sequence()->push(['id' => 'c1'])->push(['id' => 'c2'])->push(['id' => 'parent']),
+            '*/m1?*' => Http::response(['permalink' => 'https://instagram.com/p/x']),
+            '*' => Http::response(['status_code' => 'FINISHED']),
+        ]);
+        $this->assertSame('retrying', $this->tick($item)->publish_state);
+        $this->travel(3)->minutes();
+        $this->assertSame('published', $this->tick($item)->status);
+        $this->assertSame(3, Http::recorded(fn ($r) => str_ends_with($r->url(), '/ext1/media'))->count());
+    }
+
+    public function test_slides_are_checked_when_saved(): void
+    {
+        $item = $this->carousel([]);
+        $this->driveFile('a', 'image/png');
+        $this->driveFile('b', 'video/mp4');
+        $this->driveFile('heic', 'image/heic');
+        $this->driveFile('outside', 'image/jpeg', 'elsewhere');
+        Http::fake(['*drive/v3/files/elsewhere*' => Http::response(['id' => 'elsewhere', 'name' => 'x', 'mimeType' => 'application/vnd.google-apps.folder', 'parents' => []]), '*' => Http::response([], 404)]);
+        $this->actingAs($this->user, 'sanctum');
+        $url = "/api/v1/social/contents/{$item->id}";
+
+        $this->putJson($url, ['drive_media_ids' => ['b', 'a']])->assertOk()->assertJsonPath('data.drive_media.0.id', 'b')->assertJsonPath('data.drive_media.1.mime_type', 'image/png');
+        $this->putJson($url, ['title' => 'Kept'])->assertOk()->assertJsonCount(2, 'data.drive_media');
+        $this->getJson('/api/v1/social/contents')->assertOk()->assertJsonPath('data.0.drive_media.0.name', 'b');
+        foreach (['heic', 'outside', 'missing'] as $bad) {
+            $this->putJson($url, ['drive_media_ids' => ['a', $bad]])->assertUnprocessable()->assertJsonValidationErrors('drive_media_ids');
+        }
+        $this->putJson($url, ['drive_media_ids' => array_fill(0, 21, 'a')])->assertUnprocessable();
+        $this->assertCount(2, $item->fresh()->drive_media);
+    }
+
+    public function test_mcp_saves_and_queues_a_carousel(): void
+    {
+        $item = $this->carousel([]);
+        $this->driveFile('a', 'image/png');
+        $this->driveFile('b', 'image/jpeg');
+        $mcp = fn (string $tool, array $args) => \App\Support\WorkspaceContext::run($this->user->workspace_id, fn () => json_decode(
+            app(\App\Services\McpServerService::class)->callTool($tool, $args, ['content:write'])[0]['text'], true
+        ));
+
+        $made = $mcp('create_content_plan', ['social_account_id' => $item->social_account_id, 'title' => 'C', 'content_type' => 'carousel', 'drive_media_ids' => ['a', 'b']]);
+        $this->assertSame(['a', 'b'], array_column($made['drive_media'], 'id'));
+        $this->assertSame('queued', $mcp('publish_content_now', ['content_id' => $made['id']])['publish_state']);
+        Queue::assertPushed(PublishSocialContent::class, 1);
+
+        $this->expectExceptionMessage('at least 2 slides');
+        $mcp('publish_content_now', ['content_id' => $item->id]);
+    }
+
+    public function test_png_is_converted_to_a_jpeg_instagram_accepts(): void
+    {
+        $this->carousel([]);
+        $png = imagecreatetruecolor(2000, 1000);
+        imagesavealpha($png, true);
+        imagefill($png, 0, 0, imagecolorallocatealpha($png, 0, 0, 0, 127));
+        ob_start();
+        imagepng($png);
+        Http::fake(['*drive/v3/files/a*' => Http::response(ob_get_clean(), 200, ['Content-Type' => 'image/png'])]);
+
+        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('social.drive.temp-media', now()->addMinute(), ['workspaceId' => $this->user->workspace_id, 'fileId' => 'a', 'format' => 'jpg']);
+        $resp = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $size = getimagesizefromstring($resp->getContent());
+        $this->assertSame([1440, 720, 'image/jpeg'], [$size[0], $size[1], $size['mime']]);
+        $this->assertGreaterThan(0xF00000, imagecolorat(imagecreatefromstring($resp->getContent()), 5, 5), 'Transparent areas become white.');
+        $this->get(str_replace('format=jpg', 'format=png', $url))->assertForbidden();
+    }
+
+    public function test_sharing_a_carousel_gives_facebook_the_first_image(): void
+    {
+        $item = $this->carousel([$this->slide(1, 'video/mp4'), $this->slide(2), $this->slide(3)]);
+        $growth = app(\App\Services\SocialGrowthService::class);
+        $fb = $growth->adaptContentForAccount($item, (new SocialAccount())->forceFill(['id' => 9, 'platform' => 'facebook']));
+        $this->assertSame(['post', 's2', null], [$fb['content_type'], $fb['drive_thumbnail_file_id'], $fb['drive_media']]);
+        $ig = $growth->adaptContentForAccount($item, (new SocialAccount())->forceFill(['id' => 9, 'platform' => 'instagram']));
+        $this->assertCount(3, $ig['drive_media']);
+    }
 }

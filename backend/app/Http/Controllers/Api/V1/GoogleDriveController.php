@@ -366,9 +366,12 @@ class GoogleDriveController extends Controller
         return response()->json(null, 204);
     }
 
-    public function tempMedia(int $workspaceId, string $fileId)
+    public function tempMedia(Request $request, int $workspaceId, string $fileId)
     {
         try {
+            if ($request->query('format') === 'jpg') {
+                return response($this->drive->jpegForSignedProxy($workspaceId, $fileId), 200, ['Content-Type' => 'image/jpeg']);
+            }
             $media = $this->drive->streamFileForSignedProxy($workspaceId, $fileId);
             $headers = ['Content-Type' => $media['content_type']];
             if (! empty($media['content_length'])) {

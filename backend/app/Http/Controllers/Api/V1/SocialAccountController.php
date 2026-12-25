@@ -11,6 +11,7 @@ use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
 use App\Services\SocialGrowthService;
 use App\Services\SocialOAuthSyncService;
+use App\Services\ReelWatchService;
 use App\Services\VideoRetentionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -113,6 +114,15 @@ class SocialAccountController extends Controller implements HasMiddleware
         } catch (Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    public function reelWatch(Request $request, SocialAccount $socialAccount, ReelWatchService $reels): JsonResponse
+    {
+        Gate::authorize('view', $socialAccount);
+        abort_unless($socialAccount->platform === 'instagram', 422, 'This report is for Instagram channels.');
+        $days = $request->validate(['days' => ['sometimes', 'integer', 'between:1,365']])['days'] ?? 30;
+
+        return response()->json(['data' => $reels->report($socialAccount, (int) $days)]);
     }
 
     public function videoRetention(Request $request, SocialAccount $socialAccount, string $videoId): JsonResponse

@@ -10,6 +10,10 @@ use App\Http\Requests\Social\UpdateSocialContentRequest;
 use App\Models\GoogleDriveFile;
 use App\Models\SocialAccount;
 use App\Models\SocialContent;
+use RuntimeException;
+use InvalidArgumentException;
+use Illuminate\Validation\ValidationException;
+use App\Models\GoogleDriveConnection;
 use App\Models\Workspace;
 use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
@@ -56,13 +60,18 @@ class SocialContentController extends Controller implements HasMiddleware
         }
 
         $items = $query->latest()->get();
-        $thumbIds = $items->pluck('drive_thumbnail_file_id')->filter()->unique()->values()->all();
+        $thumbIds = $items->pluck('drive_thumbnail_file_id')
+            ->concat($items->pluck('drive_media')->filter()->flatten(1)->pluck('id'))->filter()->unique()->values()->all();
         $thumbFiles = ! empty($thumbIds)
             ? GoogleDriveFile::query()->whereIn('drive_file_id', $thumbIds)->get()->keyBy('drive_file_id')
             : collect();
 
         $data = $items->map(function (SocialContent $item) use ($thumbFiles) {
             $arr = $item->toArray();
+            $arr['drive_media'] = array_map(
+                fn ($slide) => $slide + ['thumbnail_url' => $thumbFiles->get($slide['id'])?->thumbnail_url],
+                $item->drive_media ?? []
+            );
             if ($item->drive_thumbnail_file_id) {
                 $file = $thumbFiles->get($item->drive_thumbnail_file_id);
                 $arr['drive_thumbnail_meta'] = [
@@ -94,6 +103,7 @@ class SocialContentController extends Controller implements HasMiddleware
             $tz = $request->user()?->workspace?->resolvedTimezone();
             $data['scheduled_at'] = Workspace::parseInTimezone($data['scheduled_at'], $tz);
         }
+        $data = $this->withCarouselSlides($data, $data['platform']);
         $scored = $this->growth->scoreContent($data);
 
         $content = SocialContent::create(array_merge($data, $scored));
@@ -122,6 +132,7 @@ class SocialContentController extends Controller implements HasMiddleware
             $tz = $request->user()?->workspace?->resolvedTimezone();
             $data['scheduled_at'] = Workspace::parseInTimezone($data['scheduled_at'], $tz);
         }
+        $data = $this->withCarouselSlides($data, $data['platform'] ?? $socialContent->platform);
         $merged = array_merge($socialContent->toArray(), $data);
         $scored = $this->growth->scoreContent($merged);
 
@@ -273,6 +284,7 @@ class SocialContentController extends Controller implements HasMiddleware
             'drive_file_url' => $socialContent->drive_file_url,
             'drive_mime_type' => $socialContent->drive_mime_type,
             'drive_thumbnail_file_id' => $socialContent->drive_thumbnail_file_id,
+            'drive_media' => $socialContent->drive_media,
             'target_keyword' => $socialContent->target_keyword,
             'status' => 'draft',
             'scheduled_at' => null,
@@ -308,6 +320,26 @@ class SocialContentController extends Controller implements HasMiddleware
                 'content' => $socialContent->fresh()->load('account:id,platform,account_name,handle'),
             ]),
         ]);
+    }
+
+    /** Turn the chosen Drive file IDs into stored slides. */
+    protected function withCarouselSlides(array $data, string $platform): array
+    {
+        if (! array_key_exists('drive_media_ids', $data)) {
+            return $data;
+        }
+        $ids = $data['drive_media_ids'];
+        unset($data['drive_media_ids']);
+        if ($ids && $platform !== 'instagram') {
+            throw ValidationException::withMessages(['drive_media_ids' => 'Carousel slides only work on Instagram.']);
+        }
+        try {
+            $data['drive_media'] = app(GoogleDriveService::class)->resolveCarouselSlides(GoogleDriveConnection::query()->first(), $ids) ?: null;
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            throw ValidationException::withMessages(['drive_media_ids' => $e->getMessage()]);
+        }
+
+        return $data;
     }
 
     protected function mapContentTypeForPlatform(string $type, string $platform): string

@@ -25,6 +25,8 @@ class VideoRetention extends Model
         'avg_watch_time_ms',
         'total_watch_time_ms',
         'duration_seconds',
+        'curve',
+        'curve_saved_at',
         'fetched_at',
     ];
 
@@ -37,6 +39,8 @@ class VideoRetention extends Model
         'avg_watch_time_ms' => 'integer',
         'total_watch_time_ms' => 'integer',
         'duration_seconds' => 'integer',
+        'curve' => 'array',
+        'curve_saved_at' => 'datetime',
         'fetched_at' => 'datetime',
     ];
 

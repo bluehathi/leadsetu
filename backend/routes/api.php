@@ -96,6 +96,7 @@ Route::prefix('v1')->group(function () {
         Route::post('social/accounts/{social_account}/sync', [V1\SocialAccountController::class, 'sync']);
         Route::get('social/accounts/{social_account}/analytics', [V1\SocialAccountController::class, 'analytics']);
         Route::get('social/accounts/{social_account}/videos/{videoId}/analytics', [V1\SocialAccountController::class, 'videoAnalytics']);
+        Route::get('social/accounts/{social_account}/reel-watch', [V1\SocialAccountController::class, 'reelWatch']);
         Route::get('social/accounts/{social_account}/videos/{videoId}/retention', [V1\SocialAccountController::class, 'videoRetention']);
         Route::post('social/accounts/{social_account}/videos/{videoId}/comments/reply', [V1\SocialAccountController::class, 'replyToComment']);
         Route::apiResource('social/accounts', V1\SocialAccountController::class)->parameters(['accounts' => 'social_account']);
@@ -132,6 +133,8 @@ Route::prefix('v1')->group(function () {
         Route::delete('social/competitors/{social_competitor}', [V1\SocialGrowthController::class, 'destroyCompetitor']);
         Route::get('social/ideas', [V1\SocialGrowthController::class, 'ideas']);
         Route::get('social/best-posting-times', [V1\SocialGrowthController::class, 'bestPostingTimes']);
+        Route::delete('social/ideas/templates', [V1\SocialGrowthController::class, 'destroyTemplateIdeas']);
+        Route::delete('social/ideas/{social_idea}', [V1\SocialGrowthController::class, 'destroyIdea']);
         Route::patch('social/ideas/{social_idea}/status', [V1\SocialGrowthController::class, 'updateIdeaStatus']);
         Route::post('social/ideas/{social_idea}/convert', [V1\SocialGrowthController::class, 'convertIdea']);
     });

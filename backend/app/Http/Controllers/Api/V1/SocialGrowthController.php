@@ -190,6 +190,24 @@ class SocialGrowthController extends Controller
         return response()->json(['data' => $socialIdea->fresh()]);
     }
 
+    public function destroyIdea(SocialIdea $socialIdea): JsonResponse
+    {
+        Gate::authorize('delete', $socialIdea);
+        $socialIdea->delete();
+
+        return response()->json(null, 204);
+    }
+
+    /** Clear out the ideas left over from the old fixed templates. */
+    public function destroyTemplateIdeas(): JsonResponse
+    {
+        $ideas = SocialIdea::query()->where('source', 'template')->where('status', '!=', 'converted')->get();
+        $ideas->each(fn (SocialIdea $idea) => Gate::authorize('delete', $idea));
+        SocialIdea::query()->whereKey($ideas->modelKeys())->delete();
+
+        return response()->json(['data' => ['deleted' => $ideas->count()]]);
+    }
+
     public function convertIdea(Request $request, SocialIdea $socialIdea): JsonResponse
     {
         Gate::authorize('update', $socialIdea);

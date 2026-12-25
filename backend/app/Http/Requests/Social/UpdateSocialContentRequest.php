@@ -49,6 +49,8 @@ class UpdateSocialContentRequest extends FormRequest
             'youtube_video_id' => ['nullable', 'string', 'max:100'],
             'instagram_media_id' => ['nullable', 'string', 'max:100'],
             'published_url' => ['nullable', 'url', 'max:500'],
+            'drive_media_ids' => ['sometimes', 'array', 'max:'.SocialContent::MAX_SLIDES],
+            'drive_media_ids.*' => ['string', 'max:255'],
             'target_keyword' => ['nullable', 'string', 'max:120'],
             'status' => ['sometimes', Rule::in(SocialContent::STATUSES)],
             'scheduled_at' => ['nullable', 'date'],
