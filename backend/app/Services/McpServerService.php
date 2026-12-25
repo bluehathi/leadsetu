@@ -12,6 +12,7 @@ use App\Models\SocialAccount;
 use App\Models\SocialBrand;
 use App\Models\SocialCompetitor;
 use App\Models\SocialContent;
+use App\Models\SocialStory;
 use App\Models\SocialVideoAnalytic;
 use App\Models\Workspace;
 use App\Support\WorkspaceContext;
@@ -29,6 +30,7 @@ class McpServerService
         protected CompetitorSyncService $competitorSync,
         protected McpGrowthToolsService $growthTools,
         protected ProductionStageService $stageService,
+        protected SocialStoryService $storyService,
     ) {
     }
 
@@ -170,16 +172,44 @@ class McpServerService
                 ],
             ],
             [
+                'name' => 'list_stories',
+                'description' => 'List Stories (videos being produced across multiple platform posts) with their production stage, suggested stage, series, labels, Drive folder, and linked posts. Use this to see what needs scripting, voiceover, editing, thumbnail, or is ready to schedule.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'brand_id' => ['type' => 'integer', 'description' => 'Filter by SocialBrand ID from list_social_brands'],
+                        'production_stage' => ['type' => 'string', 'description' => 'Filter by production stage: script, voiceover, video, thumbnail, ready, hold, dropped'],
+                        'series' => ['type' => 'string', 'description' => 'Filter by exact series name'],
+                        'label' => ['type' => 'string', 'description' => 'Filter by label (e.g. "3D", "loyalty")'],
+                        'search' => ['type' => 'string', 'description' => 'Search by story title, series, or notes'],
+                        'page' => ['type' => 'integer', 'description' => 'Page number (1-indexed, default 1)'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows per page (1-100, default 25)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_story',
+                'description' => 'Get full details of one Story: metadata, linked Drive folder files (videos, thumbnails, audio, scripts, and ignored files like publish/hooks/sfx_only/final_audio), suggested production stage, and all linked platform posts.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'story_id' => ['type' => 'integer', 'description' => 'SocialStory ID from list_stories'],
+                    ],
+                    'required' => ['story_id'],
+                ],
+            ],
+            [
                 'name' => 'list_content_planner',
-                'description' => 'List Growth Studio Content Planner items (ideas, drafts, scheduled, published) with channel/brand/platform filters, search, and pagination.',
+                'description' => 'List Growth Studio Content Planner items (ideas, drafts, scheduled, published) with channel/brand/platform/story/production_stage filters, search, and pagination. Posts linked to a story also return story_id, story_title, and story_stage.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
                         'social_account_id' => ['type' => 'integer', 'description' => 'Filter by SocialAccount ID from list_social_accounts'],
                         'brand_id' => ['type' => 'integer', 'description' => 'Filter by SocialBrand ID from list_social_brands'],
+                        'story_id' => ['type' => 'integer', 'description' => 'Filter by SocialStory ID from list_stories'],
                         'platform' => ['type' => 'string', 'description' => 'Filter by platform: youtube, instagram, facebook'],
                         'status' => ['type' => 'string', 'description' => 'Filter by stage: idea, competitor_idea, draft, scheduled, published'],
-                        'production_stage' => ['type' => 'string', 'description' => 'Filter by production stage: script, voiceover, video, thumbnail, ready, hold, dropped'],
+                        'production_stage' => ['type' => 'string', 'description' => 'Filter by production stage (uses story stage when linked to a story): script, voiceover, video, thumbnail, ready, hold, dropped'],
                         'search' => ['type' => 'string', 'description' => 'Search by title or target keyword'],
                         'page' => ['type' => 'integer', 'description' => 'Page number (1-indexed, default 1)'],
                         'limit' => ['type' => 'integer', 'description' => 'Max rows per page (1-100, default 25)'],
@@ -242,12 +272,84 @@ class McpServerService
         if (in_array('content:write', $scopes, true)) {
             $tools = array_merge($tools, $this->growthTools->writeTools(), [
                 [
+                    'name' => 'create_story',
+                    'description' => 'Create a new Story representing one video/concept that can have many platform Posts (IG, FB, YT). Production stage defaults to "script". Stage "ready" requires at least one video and one thumbnail in the linked Drive folder.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'brand_id' => ['type' => 'integer', 'description' => 'SocialBrand ID from list_social_brands'],
+                            'title' => ['type' => 'string', 'description' => 'Story title'],
+                            'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID containing this story\'s script/audio/video/thumbnail'],
+                            'production_stage' => ['type' => 'string', 'description' => 'script, voiceover, video, thumbnail, ready, hold, or dropped (default: script)'],
+                            'notes' => ['type' => 'string', 'description' => 'Internal production notes shared across all posts of this story'],
+                            'series' => ['type' => 'string', 'description' => 'Optional series name to group related stories'],
+                            'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional labels (e.g. ["3D", "loyalty"])'],
+                        ],
+                        'required' => ['brand_id', 'title'],
+                    ],
+                ],
+                [
+                    'name' => 'update_story',
+                    'description' => 'Update a Story\'s title, Drive folder, production_stage, notes, series, labels, or script approval (script_approved=true). Moving to "ready" requires at least one video and thumbnail in the Drive folder. Moving away from "ready" with scheduled posts keeps them scheduled and returns a warning listing those posts.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'story_id' => ['type' => 'integer', 'description' => 'SocialStory ID from list_stories'],
+                            'brand_id' => ['type' => 'integer', 'description' => 'Optional new SocialBrand ID'],
+                            'title' => ['type' => 'string'],
+                            'drive_folder_id' => ['type' => 'string'],
+                            'production_stage' => ['type' => 'string', 'description' => 'script, voiceover, video, thumbnail, ready, hold, or dropped'],
+                            'script_approved' => ['type' => 'boolean', 'description' => 'Set true when the user has approved the script (allows suggesting voiceover); false clears approval'],
+                            'notes' => ['type' => 'string'],
+                            'series' => ['type' => 'string'],
+                            'labels' => ['type' => 'array', 'items' => ['type' => 'string']],
+                        ],
+                        'required' => ['story_id'],
+                    ],
+                ],
+                [
+                    'name' => 'create_story_posts',
+                    'description' => 'Atomically create draft platform posts (IG, FB, YT) linked to a Story. Creates drafts only — never schedules or publishes. All posts are saved or none are saved (if any account already has an unpublished post on this story or any field is invalid, the entire batch fails).',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'story_id' => ['type' => 'integer', 'description' => 'SocialStory ID from list_stories'],
+                            'posts' => [
+                                'type' => 'array',
+                                'minItems' => 1,
+                                'maxItems' => 20,
+                                'items' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'social_account_id' => ['type' => 'integer'],
+                                        'content_type' => ['type' => 'string', 'description' => 'video, short, reel, post, or carousel'],
+                                        'title' => ['type' => 'string'],
+                                        'description' => ['type' => 'string'],
+                                        'hashtags' => ['type' => 'array', 'items' => ['type' => 'string']],
+                                        'tags' => ['type' => 'array', 'items' => ['type' => 'string']],
+                                        'hook' => ['type' => 'string'],
+                                        'first_comment' => ['type' => 'string'],
+                                        'pin_first_comment' => ['type' => 'boolean'],
+                                        'is_trial_reel' => ['type' => 'boolean'],
+                                        'contains_ai_content' => ['type' => 'boolean'],
+                                        'drive_file_id' => ['type' => 'string'],
+                                        'drive_thumbnail_file_id' => ['type' => 'string'],
+                                    ],
+                                    'required' => ['social_account_id', 'title'],
+                                ],
+                            ],
+                        ],
+                        'required' => ['story_id', 'posts'],
+                    ],
+                ],
+                [
                     'name' => 'create_content_plan',
-                    'description' => 'Create a new Content Planner item (idea, draft, or scheduled) with automatic SEO scoring and optional Google Drive video/thumbnail attachment.',
+                    'description' => 'Create a new Content Planner item (idea, draft, or scheduled) with automatic SEO scoring and optional Story link or Google Drive video/thumbnail attachment.',
                     'inputSchema' => [
                         'type' => 'object',
                         'properties' => [
                             'social_account_id' => ['type' => 'integer', 'description' => 'Target SocialAccount ID'],
+                            'story_id' => ['type' => 'integer', 'description' => 'Optional SocialStory ID to link this post to a Story'],
                             'title' => ['type' => 'string', 'description' => 'Video or post title'],
                             'content_type' => ['type' => 'string', 'description' => 'video, short, reel, carousel, or post (default: video)'],
                             'target_keyword' => ['type' => 'string', 'description' => 'Primary SEO target keyword'],
@@ -279,6 +381,7 @@ class McpServerService
                         'type' => 'object',
                         'properties' => [
                             'content_id' => ['type' => 'integer', 'description' => 'SocialContent ID from list_content_planner'],
+                            'story_id' => ['type' => ['integer', 'null'], 'description' => 'Optional SocialStory ID to link or unlink (null) this post'],
                             'title' => ['type' => 'string'],
                             'content_type' => ['type' => 'string'],
                             'target_keyword' => ['type' => 'string'],
@@ -554,6 +657,9 @@ class McpServerService
         $canWriteContent = in_array('content:write', $scopes, true);
 
         $writeTools = [
+            'create_story',
+            'update_story',
+            'create_story_posts',
             'create_content_plan',
             'update_content_plan',
             'delete_content_plan',
@@ -592,6 +698,11 @@ class McpServerService
             'get_channel_analytics' => $this->getChannelAnalytics($args),
             'get_video_analytics' => $this->getVideoAnalytics($args),
             'get_video_retention' => $this->getVideoRetention($args),
+            'list_stories' => $this->listStories($args, $limit),
+            'get_story' => $this->getStory($args),
+            'create_story' => $this->createStory($args),
+            'update_story' => $this->updateStory($args),
+            'create_story_posts' => $this->createStoryPosts($args),
             'list_content_planner' => $this->listContentPlanner($args, $limit),
             'list_drive_files' => $this->listDriveFiles($args),
             'get_best_posting_times' => $this->getBestPostingTimes($args),
@@ -898,9 +1009,123 @@ class McpServerService
         return $result;
     }
 
+    protected function listStories(array $args, int $limit): array
+    {
+        $q = SocialStory::query()->with([
+            'brand:id,name',
+            'posts' => fn ($pq) => $pq->with('account:id,platform,account_name,handle')->orderBy('id'),
+        ]);
+
+        if (! empty($args['brand_id'])) {
+            $q->where('social_brand_id', (int) $args['brand_id']);
+        }
+        if (! empty($args['production_stage'])) {
+            $q->where('production_stage', (string) $args['production_stage']);
+        }
+        if (! empty($args['series'])) {
+            $q->where('series', (string) $args['series']);
+        }
+        if (! empty($args['label'])) {
+            $q->whereJsonContains('labels', (string) $args['label']);
+        }
+        if (! empty($args['search'])) {
+            $term = trim((string) $args['search']);
+            $q->where(function ($sub) use ($term) {
+                $sub->where('title', 'like', "%{$term}%")
+                    ->orWhere('series', 'like', "%{$term}%")
+                    ->orWhere('notes', 'like', "%{$term}%");
+            });
+        }
+
+        $page = max(1, (int) ($args['page'] ?? 1));
+        $total = (clone $q)->count();
+        $totalPages = max(1, (int) ceil($total / $limit));
+        $models = $q->latest()->offset(($page - 1) * $limit)->limit($limit)->get();
+        $inspections = $this->stageService->inspectStories($models);
+
+        return [
+            'page' => $page,
+            'limit' => $limit,
+            'total' => $total,
+            'total_pages' => $totalPages,
+            'has_more' => $page < $totalPages,
+            'stories' => $models->map(fn (SocialStory $s) => $this->storyService->present($s, $inspections[$s->id] ?? null))->all(),
+        ];
+    }
+
+    protected function getStory(array $args): array
+    {
+        $story = SocialStory::query()
+            ->with([
+                'brand:id,name',
+                'posts' => fn ($pq) => $pq->with('account:id,platform,account_name,handle')->orderBy('id'),
+            ])
+            ->findOrFail((int) ($args['story_id'] ?? 0));
+
+        return $this->storyService->present($story, null, true);
+    }
+
+    protected function createStory(array $args): array
+    {
+        $story = $this->storyService->create([
+            'social_brand_id' => $args['brand_id'] ?? 0,
+            'title' => $args['title'] ?? '',
+            'drive_folder_id' => $args['drive_folder_id'] ?? null,
+            'production_stage' => $args['production_stage'] ?? 'script',
+            'notes' => $args['notes'] ?? null,
+            'series' => $args['series'] ?? null,
+            'labels' => $args['labels'] ?? [],
+        ]);
+        $this->audit->log('social_story_created', $story, "MCP created story: {$story->title}");
+
+        return $this->storyService->present($story, null, true);
+    }
+
+    protected function updateStory(array $args): array
+    {
+        $story = SocialStory::findOrFail((int) ($args['story_id'] ?? 0));
+        $data = [];
+        foreach (['title', 'drive_folder_id', 'production_stage', 'notes', 'series', 'labels'] as $field) {
+            if (array_key_exists($field, $args)) {
+                $data[$field] = $args[$field];
+            }
+        }
+        if (array_key_exists('brand_id', $args)) {
+            $data['social_brand_id'] = (int) $args['brand_id'];
+        }
+        $scriptApproved = array_key_exists('script_approved', $args) ? (bool) $args['script_approved'] : null;
+
+        $result = $this->storyService->update($story, $data, $scriptApproved);
+        $this->audit->log('social_story_updated', $result['story'], "MCP updated story: {$result['story']->title}");
+
+        $out = $this->storyService->present($result['story'], $result['inspection'], true);
+        if ($result['warning']) {
+            $out['warning'] = $result['warning'];
+        }
+
+        return $out;
+    }
+
+    protected function createStoryPosts(array $args): array
+    {
+        $story = SocialStory::findOrFail((int) ($args['story_id'] ?? 0));
+        $postsInput = is_array($args['posts'] ?? null) ? $args['posts'] : [];
+        $created = $this->storyService->createPosts($story, $postsInput);
+        $this->audit->log('social_story_posts_created', $story, "MCP created " . count($created) . " draft post(s) for story: {$story->title}");
+
+        return [
+            'story_id' => $story->id,
+            'created_count' => count($created),
+            'posts' => collect($created)->map(fn (SocialContent $p) => $p->toArray())->all(),
+        ];
+    }
+
     protected function listContentPlanner(array $args, int $limit): array
     {
-        $q = SocialContent::query()->with('account:id,platform,account_name,handle');
+        $q = SocialContent::query()->with([
+            'account:id,platform,account_name,handle',
+            'story:id,title,production_stage,notes,series,labels,drive_folder_id,script_approved_at',
+        ]);
 
         if (! empty($args['social_account_id'])) {
             $q->where('social_account_id', (int) $args['social_account_id']);
@@ -909,6 +1134,9 @@ class McpServerService
             $accountIds = SocialAccount::where('social_brand_id', (int) $args['brand_id'])->pluck('id');
             $q->whereIn('social_account_id', $accountIds);
         }
+        if (! empty($args['story_id'])) {
+            $q->where('story_id', (int) $args['story_id']);
+        }
         if (! empty($args['platform'])) {
             $q->where('platform', $args['platform']);
         }
@@ -916,7 +1144,11 @@ class McpServerService
             $q->where('status', $args['status']);
         }
         if (! empty($args['production_stage'])) {
-            $q->where('production_stage', $args['production_stage']);
+            $stage = (string) $args['production_stage'];
+            $q->where(function ($sub) use ($stage) {
+                $sub->whereHas('story', fn ($sq) => $sq->where('production_stage', $stage))
+                    ->orWhere(fn ($pq) => $pq->whereNull('story_id')->where('production_stage', $stage));
+            });
         }
         if (! empty($args['search'])) {
             $term = trim((string) $args['search']);
@@ -934,7 +1166,7 @@ class McpServerService
             ->offset(($page - 1) * $limit)
             ->limit($limit)
             ->get([
-                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'notes', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'production_stage', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'drive_media', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
+                'id', 'social_account_id', 'story_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'notes', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'production_stage', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'drive_media', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
             ]);
 
         $stageInfo = $this->stageService->inspectMany($models);
@@ -945,8 +1177,14 @@ class McpServerService
                 $arr['scheduled_at_local'] = $item->scheduled_at
                     ? $item->scheduled_at->copy()->timezone($tz)->format('Y-m-d h:i A T')
                     : null;
+                $arr['story_title'] = $item->story?->title;
+                $arr['story_stage'] = $item->story?->production_stage;
+                if ($item->story_id && $item->story) {
+                    $arr['production_stage'] = $item->story->production_stage ?: 'script';
+                    $arr['notes'] = $item->story->notes;
+                }
                 $info = $stageInfo[$item->id] ?? null;
-                $arr['suggested_production_stage'] = $info['suggested_stage'] ?? $item->production_stage;
+                $arr['suggested_production_stage'] = $info['suggested_stage'] ?? $arr['production_stage'];
                 return $arr;
             })
             ->toArray();
@@ -1042,8 +1280,14 @@ class McpServerService
             ? ($args['content_type'] ?? 'video')
             : 'video';
 
+        $storyId = isset($args['story_id']) && $args['story_id'] !== null ? (int) $args['story_id'] : null;
+        if ($storyId) {
+            SocialStory::findOrFail($storyId);
+        }
+
         $data = [
             'social_account_id' => $account->id,
+            'story_id' => $storyId,
             'platform' => $account->platform,
             'content_type' => $contentType,
             'title' => $title,
@@ -1072,7 +1316,14 @@ class McpServerService
         $explicitStage = isset($args['production_stage']) && in_array($args['production_stage'], SocialContent::PRODUCTION_STAGES, true);
         $data['production_stage'] = $this->stageService->resolveAutoStage($data['production_stage'], $inspection['assets'], $explicitStage);
 
-        if ($data['status'] === 'scheduled' && $data['production_stage'] !== 'ready') {
+        if ($storyId) {
+            if ($data['status'] !== 'published') {
+                $this->storyService->assertUniqueUnpublishedAccount($storyId, $account->id);
+            }
+            if ($data['status'] === 'scheduled') {
+                $this->storyService->assertStoryReadyForPost($storyId, 'scheduled');
+            }
+        } elseif ($data['status'] === 'scheduled' && $data['production_stage'] !== 'ready') {
             throw new InvalidArgumentException("Only items in the 'ready' production stage can be scheduled (current stage: {$data['production_stage']}).");
         }
 
@@ -1111,6 +1362,10 @@ class McpServerService
             if (array_key_exists($field, $args)) {
                 $updates[$field] = $args[$field];
             }
+        }
+        if (array_key_exists('story_id', $args)) {
+            $nextStory = $args['story_id'] !== null ? SocialStory::findOrFail((int) $args['story_id'])->id : null;
+            $updates['story_id'] = $nextStory;
         }
         if (array_key_exists('scheduled_at', $args)) {
             $updates['scheduled_at'] = Workspace::parseInTimezone($args['scheduled_at'], $this->workspaceTimezone());
@@ -1167,7 +1422,15 @@ class McpServerService
         );
 
         $nextStatus = $updates['status'] ?? $content->status;
-        if ($nextStatus === 'scheduled' && $updates['production_stage'] !== 'ready') {
+        $nextStoryId = array_key_exists('story_id', $updates) ? $updates['story_id'] : $content->story_id;
+        if ($nextStoryId) {
+            if ($nextStatus !== 'published') {
+                $this->storyService->assertUniqueUnpublishedAccount((int) $nextStoryId, (int) $content->social_account_id, $content->id);
+            }
+            if ($nextStatus === 'scheduled') {
+                $this->storyService->assertStoryReadyForPost((int) $nextStoryId, 'scheduled');
+            }
+        } elseif ($nextStatus === 'scheduled' && $updates['production_stage'] !== 'ready') {
             throw new InvalidArgumentException("Only items in the 'ready' production stage can be scheduled (current stage: {$updates['production_stage']}).");
         }
 

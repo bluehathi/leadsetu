@@ -536,7 +536,6 @@ export default function ContentPlannerTab({
             tags: splitList(contentForm.tagsText),
             hashtags: splitList(contentForm.hashtagsText),
             status: contentForm.status,
-            production_stage: contentForm.production_stage || 'script',
             scheduled_at: localInputToUtcIso(contentForm.scheduled_at),
             drive_folder_id: contentForm.drive_folder_id || null,
             drive_folder_name: contentForm.drive_folder_name || null,
@@ -553,11 +552,6 @@ export default function ContentPlannerTab({
                 : {}),
             ...(contentForm.drive_thumbnail_file_id || editingId ? { drive_thumbnail_file_id: contentForm.drive_thumbnail_file_id || null } : {}),
         };
-
-        if (contentForm.status === 'scheduled' && (contentForm.production_stage || 'script') !== 'ready') {
-            setErrorMsg('Only items in the "Ready" production stage can be scheduled.');
-            return;
-        }
 
         if (editingId) {
             if (isPublishedIgLocked) {
@@ -871,57 +865,21 @@ export default function ContentPlannerTab({
                                                 <option value="idea">Idea</option>
                                                 <option value="competitor_idea">Competitor Idea</option>
                                                 <option value="draft">Draft</option>
-                                                <option
-                                                    value="scheduled"
-                                                    disabled={(contentForm.production_stage || 'script') !== 'ready'}
-                                                >
-                                                    Scheduled {(contentForm.production_stage || 'script') !== 'ready' ? '(Requires Ready)' : ''}
-                                                </option>
+                                                <option value="scheduled">Scheduled</option>
                                                 <option value="published">Published</option>
                                             </select>
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                        <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Production Stage (Video)</label>
-                                            <select
-                                                value={contentForm.production_stage || 'script'}
-                                                onChange={(e) => setContentForm({ ...contentForm, production_stage: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                            >
-                                                {PRODUCTION_STAGES.map((ps) => (
-                                                    <option key={ps.id} value={ps.id}>
-                                                        {ps.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            {contentForm.suggested_production_stage &&
-                                                contentForm.suggested_production_stage !== (contentForm.production_stage || 'script') && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setContentForm({
-                                                                ...contentForm,
-                                                                production_stage: contentForm.suggested_production_stage,
-                                                            })
-                                                        }
-                                                        className="mt-1 text-[11px] font-medium text-indigo-600 hover:underline"
-                                                    >
-                                                        Drive suggests: {prodStageMeta(contentForm.suggested_production_stage).label} (Apply)
-                                                    </button>
-                                                )}
-                                        </div>
-                                        <div className="sm:col-span-2">
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Notes (Internal)</label>
-                                            <textarea
-                                                rows={3}
-                                                placeholder="e.g. Part 2 waits for Part 1"
-                                                value={contentForm.notes || ''}
-                                                onChange={(e) => setContentForm({ ...contentForm, notes: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                                            />
-                                        </div>
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-gray-700">Notes (Internal)</label>
+                                        <textarea
+                                            rows={3}
+                                            placeholder="e.g. Part 2 waits for Part 1"
+                                            value={contentForm.notes || ''}
+                                            onChange={(e) => setContentForm({ ...contentForm, notes: e.target.value })}
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                        />
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-3">
@@ -1399,32 +1357,6 @@ export default function ContentPlannerTab({
                                 </span>
                             </div>
                         )}
-                        <div className="w-full flex flex-wrap items-center gap-1 pt-1 border-t border-gray-100">
-                            <span className="mr-1 text-[11px] font-semibold text-gray-400">Video Stage:</span>
-                            <button
-                                type="button"
-                                onClick={() => setProdStageFilter('all')}
-                                className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                                    prodStageFilter === 'all' ? 'bg-gray-800 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                            >
-                                All ({prodStageCounts.all})
-                            </button>
-                            {PRODUCTION_STAGES.map((ps) => (
-                                <button
-                                    key={ps.id}
-                                    type="button"
-                                    onClick={() => setProdStageFilter(ps.id)}
-                                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                                        prodStageFilter === ps.id
-                                            ? 'bg-indigo-600 text-white shadow-sm'
-                                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                    }`}
-                                >
-                                    {ps.label} ({prodStageCounts[ps.id] ?? 0})
-                                </button>
-                            ))}
-                        </div>
                         <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">
                             <button
                                 type="button"
@@ -1485,22 +1417,6 @@ export default function ContentPlannerTab({
                                             <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${platformBadge(item.platform)}`}>
                                                 {item.platform} · {item.content_type}
                                             </span>
-                                            <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${prodStageMeta(item.production_stage || 'script').badge}`}>
-                                                {prodStageMeta(item.production_stage || 'script').label}
-                                            </span>
-                                            {canManage &&
-                                                (item.production_stage || 'script') === 'script' &&
-                                                item.suggested_production_stage === 'voiceover' && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            updateMut.mutate({ id: item.id, payload: { production_stage: 'voiceover' } })
-                                                        }
-                                                        className="rounded border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
-                                                    >
-                                                        Approve Script → Voiceover
-                                                    </button>
-                                                )}
                                             {item.contains_ai_content && (
                                                 <span className="rounded bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-700">
                                                     🤖 AI Label
@@ -2273,13 +2189,6 @@ export default function ContentPlannerTab({
                                 item={viewingItem}
                                 workspaceTz={workspaceTz}
                                 canManage={canManage}
-                                onApproveScript={() =>
-                                    updateMut.mutate({
-                                        id: viewingItem.id,
-                                        payload: { production_stage: 'voiceover' },
-                                    })
-                                }
-                                approvingScript={updateMut.isPending}
                             />
                         </div>
                     </div>

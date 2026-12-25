@@ -342,6 +342,7 @@ class SocialGrowthService
 
         return [
             'social_account_id' => $target->id,
+            'story_id' => $source->story_id,
             'platform' => $target->platform,
             'content_type' => $contentType,
             'title' => $source->title,

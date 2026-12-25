@@ -129,9 +129,6 @@ export default function ContentViewBody({
                     <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">
                         {POST_STATUS_LABELS[item.status] || item.status}
                     </span>
-                    <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${stageMeta.badge}`}>
-                        {stageMeta.label}
-                    </span>
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${scoreBadge(item.seo_score || 0)}`}>
                         SEO {item.seo_score || 0}/100
                     </span>
@@ -173,20 +170,6 @@ export default function ContentViewBody({
                         </span>
                     )}
                 </div>
-
-                {canManage && stage === 'script' && item.suggested_production_stage === 'voiceover' && onApproveScript && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
-                        <span>Script file detected in Drive. Approve it to move to Voiceover.</span>
-                        <button
-                            type="button"
-                            disabled={approvingScript}
-                            onClick={onApproveScript}
-                            className="rounded-lg bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
-                        >
-                            {approvingScript ? 'Updating…' : 'Approve Script → Voiceover'}
-                        </button>
-                    </div>
-                )}
             </div>
 
             {/* Publish / Pre-Publish Alerts */}

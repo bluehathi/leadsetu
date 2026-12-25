@@ -41,6 +41,7 @@ class SocialContent extends Model
 
     protected $fillable = [
         'social_account_id',
+        'story_id',
         'platform',
         'content_type',
         'title',
@@ -205,6 +206,29 @@ class SocialContent extends Model
     public function account(): BelongsTo
     {
         return $this->belongsTo(SocialAccount::class, 'social_account_id');
+    }
+
+    public function story(): BelongsTo
+    {
+        return $this->belongsTo(SocialStory::class, 'story_id');
+    }
+
+    public function effectiveProductionStage(): string
+    {
+        if ($this->story_id && $this->story) {
+            return (string) ($this->story->production_stage ?: 'script');
+        }
+
+        return (string) ($this->production_stage ?: 'script');
+    }
+
+    public function effectiveNotes(): ?string
+    {
+        if ($this->story_id && $this->story) {
+            return $this->story->notes;
+        }
+
+        return $this->notes;
     }
 
     public function user(): BelongsTo

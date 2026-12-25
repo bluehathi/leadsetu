@@ -25,4 +25,9 @@ class SocialBrand extends Model
     {
         return $this->hasMany(SocialAccount::class, 'social_brand_id');
     }
+
+    public function stories(): HasMany
+    {
+        return $this->hasMany(SocialStory::class, 'social_brand_id');
+    }
 }

@@ -132,16 +132,21 @@ class SocialPerformanceService
 
         $recent = $snapshots->filter(fn ($s) => $s->published_at->gte(now()->subDays($days)));
         $contentIds = SocialContent::query()
+            ->with('story:id,series,labels')
             ->whereIn('social_account_id', $names->keys())
             ->where(fn ($q) => $q->whereIn('youtube_video_id', $recent->pluck('external_id'))->orWhereIn('instagram_media_id', $recent->pluck('external_id')))
-            ->get(['id', 'social_account_id', 'youtube_video_id', 'instagram_media_id'])
+            ->get(['id', 'social_account_id', 'story_id', 'youtube_video_id', 'instagram_media_id'])
             ->keyBy(fn ($c) => $c->social_account_id.'|'.($c->youtube_video_id ?: $c->instagram_media_id));
 
         return $recent->groupBy(fn ($s) => "{$s->social_account_id}|{$s->external_id}")
             ->map(function (Collection $rows, string $key) use ($names, $baselines, $contentIds) {
                 $post = $rows->sortBy('milestone_hours')->last();
+                $content = $contentIds->get($key);
                 $row = [
-                    'content_id' => $contentIds->get($key)?->id,
+                    'content_id' => $content?->id,
+                    'story_id' => $content?->story_id,
+                    'series' => $content?->story?->series,
+                    'labels' => array_values($content?->story?->labels ?? []),
                     'external_id' => $post->external_id,
                     'channel' => $names[$post->social_account_id]->account_name,
                     'social_account_id' => $post->social_account_id,

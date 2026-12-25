@@ -44,6 +44,13 @@ export const socialApi = {
 
     listContents: (params) => api.get('/social/contents', { params }).then((r) => r.data.data),
     getContent: (id) => api.get(`/social/contents/${id}`).then((r) => r.data.data),
+
+    listStories: (params) => api.get('/social/stories', { params }).then((r) => r.data.data),
+    getStory: (id) => api.get(`/social/stories/${id}`).then((r) => r.data.data),
+    createStory: (payload) => api.post('/social/stories', payload).then((r) => r.data.data),
+    updateStory: (id, payload) => api.put(`/social/stories/${id}`, payload).then((r) => r.data),
+    deleteStory: (id) => api.delete(`/social/stories/${id}`),
+    createStoryPosts: (id, posts) => api.post(`/social/stories/${id}/posts`, { posts }).then((r) => r.data.data),
     createContent: (payload) => api.post('/social/contents', payload).then((r) => r.data.data),
     updateContent: (id, payload) => api.put(`/social/contents/${id}`, payload).then((r) => r.data.data),
     deleteContent: (id) => api.delete(`/social/contents/${id}`),

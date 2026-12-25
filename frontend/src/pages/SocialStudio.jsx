@@ -3,12 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 import ContentPlannerTab from '../components/ContentPlannerTab';
+import StoriesTab from '../components/StoriesTab';
 import GoogleDriveTab from '../components/GoogleDriveTab';
 import BestTimesHeatmap from '../components/BestTimesHeatmap';
 import { useMe } from '../hooks/useMe';
 
 const TABS = [
     { id: 'accounts', label: 'Channels & Brands', icon: '📡' },
+    { id: 'stories', label: 'Stories', icon: '🎬' },
     { id: 'content', label: 'Content Planner', icon: '🗓️' },
     { id: 'drive', label: 'Google Drive', icon: '📁' },
     { id: 'keywords', label: 'Keywords', icon: '🔍' },
@@ -159,6 +161,8 @@ export default function SocialStudio() {
         qc.invalidateQueries({ queryKey: ['social-brands'] });
         qc.invalidateQueries({ queryKey: ['social-accounts'] });
         qc.invalidateQueries({ queryKey: ['social-contents'] });
+        qc.invalidateQueries({ queryKey: ['social-stories'] });
+        qc.invalidateQueries({ queryKey: ['social', 'stories'] });
         qc.invalidateQueries({ queryKey: ['social-keywords'] });
         qc.invalidateQueries({ queryKey: ['social-competitors'] });
         qc.invalidateQueries({ queryKey: ['social-ideas'] });
@@ -237,6 +241,11 @@ export default function SocialStudio() {
         // Follow posts while they are on their way out.
         refetchInterval: (query) =>
             (query.state.data || []).some((c) => ['queued', 'publishing'].includes(c.publish_state)) ? 5000 : 60000,
+    });
+
+    const { data: stories = [] } = useQuery({
+        queryKey: ['social-stories'],
+        queryFn: () => socialApi.listStories(),
     });
 
     const { data: keywords = [] } = useQuery({
@@ -629,6 +638,8 @@ export default function SocialStudio() {
                     const count =
                         t.id === 'accounts'
                             ? accounts.length
+                            : t.id === 'stories'
+                            ? stories.length
                             : t.id === 'content'
                             ? contents.length
                             : t.id === 'keywords'
@@ -1127,6 +1138,19 @@ export default function SocialStudio() {
                         <BestTimesHeatmap brandFilter={brandFilter} platformFilter={platformFilter} />
                     </div>
                 </div>
+            )}
+
+            {/* TAB 1B: STORIES */}
+            {tab === 'stories' && (
+                <StoriesTab
+                    stories={stories}
+                    brands={brands}
+                    accounts={accounts}
+                    brandFilter={brandFilter}
+                    setBrandFilter={setBrandFilter}
+                    canManage={can('manage_social_content')}
+                    onSaved={invalidateAll}
+                />
             )}
 
             {/* TAB 2: CONTENT PLANNER */}

@@ -23,6 +23,12 @@ class StoreSocialContentRequest extends FormRequest
                 'integer',
                 Rule::exists('social_accounts', 'id')->where('workspace_id', $workspaceId),
             ],
+            'story_id' => [
+                'sometimes',
+                'nullable',
+                'integer',
+                Rule::exists('social_stories', 'id')->where('workspace_id', $workspaceId),
+            ],
             'platform' => ['required', Rule::in(SocialContent::PLATFORMS)],
             'content_type' => ['required', Rule::in(SocialContent::TYPES)],
             'title' => ['required', 'string', 'max:255'],

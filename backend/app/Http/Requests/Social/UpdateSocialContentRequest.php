@@ -23,6 +23,12 @@ class UpdateSocialContentRequest extends FormRequest
                 'integer',
                 Rule::exists('social_accounts', 'id')->where('workspace_id', $workspaceId),
             ],
+            'story_id' => [
+                'sometimes',
+                'nullable',
+                'integer',
+                Rule::exists('social_stories', 'id')->where('workspace_id', $workspaceId),
+            ],
             'platform' => ['sometimes', Rule::in(SocialContent::PLATFORMS)],
             'content_type' => ['sometimes', Rule::in(SocialContent::TYPES)],
             'title' => ['sometimes', 'string', 'max:255'],

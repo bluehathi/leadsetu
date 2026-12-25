@@ -70,6 +70,12 @@ class SocialPublishService
             ->limit(50)
             ->get();
         foreach ($due as $content) {
+            if ($content->story_id) {
+                $story = \App\Models\SocialStory::withoutGlobalScopes()->find($content->story_id);
+                if ($story && $story->production_stage !== 'ready') {
+                    continue;
+                }
+            }
             $claimed = SocialContent::withoutGlobalScopes()
                 ->whereKey($content->id)
                 ->where('status', 'scheduled')
@@ -204,6 +210,12 @@ class SocialPublishService
         $current = $content->fresh();
         if (! $current || $current->isLive()) {
             throw PublishException::permanent('Content is already published.');
+        }
+        if ($current->story_id) {
+            $story = \App\Models\SocialStory::withoutGlobalScopes()->find($current->story_id);
+            if ($story && $story->production_stage !== 'ready') {
+                throw PublishException::permanent("Cannot publish: story '{$story->title}' is '{$story->production_stage}', not 'ready'.");
+            }
         }
 
         $claimed = SocialContent::withoutGlobalScopes()

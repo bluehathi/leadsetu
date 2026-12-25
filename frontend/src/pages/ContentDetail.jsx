@@ -25,27 +25,6 @@ export default function ContentDetail() {
         qc.invalidateQueries({ queryKey: ['social-contents'] });
     };
 
-    const approveScriptMut = useMutation({
-        mutationFn: () => socialApi.updateContent(id, { production_stage: 'voiceover' }),
-        onSuccess: () => {
-            setNotice({ ok: true, text: 'Script approved — moved to Voiceover.' });
-            refresh();
-        },
-        onError: (err) => setNotice({ ok: false, text: err?.response?.data?.message || 'Failed to update stage.' }),
-    });
-
-    const detectStageMut = useMutation({
-        mutationFn: () => socialApi.detectProductionStage(id),
-        onSuccess: (res) => {
-            setNotice({
-                ok: true,
-                text: `Stage checked: current '${res.production_stage}', Drive suggests '${res.suggested_production_stage}'.`,
-            });
-            refresh();
-        },
-        onError: (err) => setNotice({ ok: false, text: err?.response?.data?.message || 'Failed to detect stage.' }),
-    });
-
     const preCheckMut = useMutation({
         mutationFn: () => socialApi.prePublishCheck(id),
         onSuccess: (res) => {
@@ -97,14 +76,6 @@ export default function ContentDetail() {
                         <>
                             <button
                                 type="button"
-                                onClick={() => detectStageMut.mutate()}
-                                disabled={detectStageMut.isPending}
-                                className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                            >
-                                {detectStageMut.isPending ? 'Checking Drive…' : 'Detect Stage'}
-                            </button>
-                            <button
-                                type="button"
                                 onClick={() => preCheckMut.mutate()}
                                 disabled={preCheckMut.isPending}
                                 className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
@@ -140,8 +111,6 @@ export default function ContentDetail() {
                     workspaceTz={workspaceTz}
                     fullPage
                     canManage={canManage}
-                    onApproveScript={() => approveScriptMut.mutate()}
-                    approvingScript={approveScriptMut.isPending}
                 />
             </div>
         </div>

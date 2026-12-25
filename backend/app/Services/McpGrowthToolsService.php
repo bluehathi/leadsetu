@@ -68,11 +68,12 @@ class McpGrowthToolsService
                 'brand_id' => ['type' => 'integer'],
                 'days' => ['type' => 'integer', 'description' => '1-365, default 30'],
             ]),
-            $this->tool('get_post_performance', 'Compare posts fairly by their views at the same age: 24 hours, 48 hours and 7 days after publishing. vs_usual is the multiple of that channel\'s median for the same post type (1.0 = usual; null = fewer than 5 posts to compare). likes, comments, reposts, saves and shares are from the latest of those readings; reposts and saves are Instagram only. A null number means not measured yet or not reported, never zero. Use it to see what is growing and what to repeat.', [
+            $this->tool('get_post_performance', 'Compare posts fairly by their views at the same age: 24 hours, 48 hours and 7 days after publishing. vs_usual is the multiple of that channel\'s median for the same post type (1.0 = usual; null = fewer than 5 posts to compare). likes, comments, reposts, saves and shares are from the latest of those readings; reposts and saves are Instagram only. Also returns the linked story\'s series and labels when present. A null number means not measured yet or not reported, never zero. Use it to see what is growing and what to repeat.', [
                 'social_account_id' => ['type' => 'integer', 'description' => 'Default: every channel'],
                 'brand_id' => ['type' => 'integer'],
                 'platform' => $platform,
                 'type' => ['type' => 'string', 'description' => 'Optional post type, e.g. short, video, reels'],
+                'label' => ['type' => 'string', 'description' => 'Optional Story label filter (matches posts linked to a story carrying this label)'],
                 'days' => ['type' => 'integer', 'description' => 'Posts published in the last 1-365 days, default 30'],
                 'sort' => ['type' => 'string', 'enum' => self::POST_SORTS, 'description' => 'Highest first, default views_48h'],
                 'limit' => $limit,
@@ -272,11 +273,16 @@ class McpGrowthToolsService
         $args = $this->validate($args, $this->filterRules() + [
             'platform' => ['sometimes', Rule::in(SocialContent::PLATFORMS)],
             'type' => ['sometimes', 'string', 'max:30'],
+            'label' => ['sometimes', 'string', 'max:60'],
             'days' => ['sometimes', 'integer', 'between:1,365'],
             'sort' => ['sometimes', Rule::in(self::POST_SORTS)],
         ]);
+        $labelFilter = isset($args['label']) ? strtolower(trim((string) $args['label'])) : null;
         $posts = $this->performance->posts($this->accountsFor($args), $args['days'] ?? 30)
-            ->when($args['type'] ?? null, fn ($c, $type) => $c->where('type', $type));
+            ->when($args['type'] ?? null, fn ($c, $type) => $c->where('type', $type))
+            ->when($labelFilter, fn ($c, $lbl) => $c->filter(
+                fn ($row) => collect($row['labels'] ?? [])->contains(fn ($l) => strtolower((string) $l) === $lbl)
+            ));
 
         return [
             'posts_measured' => $posts->count(),

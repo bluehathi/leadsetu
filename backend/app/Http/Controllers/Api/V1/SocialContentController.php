@@ -20,6 +20,7 @@ use App\Services\PrePublishCheckService;
 use App\Services\ProductionStageService;
 use App\Services\SocialGrowthService;
 use App\Services\SocialPublishService;
+use App\Services\SocialStoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -38,6 +39,7 @@ class SocialContentController extends Controller implements HasMiddleware
         protected SocialPublishService $publisher,
         protected ActivityLogService $audit,
         protected ProductionStageService $stageService,
+        protected SocialStoryService $storyService,
     ) {
     }
 
@@ -48,10 +50,16 @@ class SocialContentController extends Controller implements HasMiddleware
 
     public function index(Request $request): JsonResponse
     {
-        $query = SocialContent::query()->with('account:id,platform,account_name,handle');
+        $query = SocialContent::query()->with([
+            'account:id,platform,account_name,handle',
+            'story:id,title,production_stage,notes,series,labels,drive_folder_id,script_approved_at',
+        ]);
 
         if ($accountId = $request->query('social_account_id')) {
             $query->where('social_account_id', $accountId);
+        }
+        if ($storyId = $request->query('story_id')) {
+            $query->where('story_id', (int) $storyId);
         }
         if ($platform = $request->query('platform')) {
             $query->where('platform', $platform);
@@ -60,7 +68,10 @@ class SocialContentController extends Controller implements HasMiddleware
             $query->where('status', $status);
         }
         if ($stage = $request->query('production_stage')) {
-            $query->where('production_stage', $stage);
+            $query->where(function ($sub) use ($stage) {
+                $sub->whereHas('story', fn ($sq) => $sq->where('production_stage', $stage))
+                    ->orWhere(fn ($pq) => $pq->whereNull('story_id')->where('production_stage', $stage));
+            });
         }
 
         $items = $query->latest()->get();
@@ -96,7 +107,18 @@ class SocialContentController extends Controller implements HasMiddleware
             $explicitStage
         );
 
-        if (($data['status'] ?? 'draft') === 'scheduled' && $data['production_stage'] !== 'ready') {
+        if (! empty($data['story_id'])) {
+            try {
+                if (($data['status'] ?? 'draft') !== 'published') {
+                    $this->storyService->assertUniqueUnpublishedAccount((int) $data['story_id'], (int) $data['social_account_id']);
+                }
+                if (($data['status'] ?? 'draft') === 'scheduled') {
+                    $this->storyService->assertStoryReadyForPost((int) $data['story_id'], 'scheduled');
+                }
+            } catch (InvalidArgumentException $e) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+        } elseif (($data['status'] ?? 'draft') === 'scheduled' && $data['production_stage'] !== 'ready') {
             return response()->json([
                 'message' => "Only items in the 'ready' production stage can be scheduled (current stage: {$data['production_stage']}).",
             ], 422);
@@ -107,7 +129,10 @@ class SocialContentController extends Controller implements HasMiddleware
         $content = SocialContent::create(array_merge($data, $scored));
         $this->audit->log('social_content_created', $content, "Created {$content->platform} content: {$content->title}");
 
-        $arr = $content->load('account:id,platform,account_name,handle')->toArray();
+        $arr = $content->load([
+            'account:id,platform,account_name,handle',
+            'story:id,title,production_stage,notes,series,labels,drive_folder_id,script_approved_at',
+        ])->toArray();
         $arr['suggested_production_stage'] = $inspection['suggested_stage'];
         $arr['production_assets'] = $inspection['assets'];
 
@@ -118,7 +143,10 @@ class SocialContentController extends Controller implements HasMiddleware
 
     public function show(SocialContent $socialContent): JsonResponse
     {
-        $socialContent->load('account:id,platform,account_name,handle');
+        $socialContent->load([
+            'account:id,platform,account_name,handle',
+            'story:id,title,production_stage,notes,series,labels,drive_folder_id,script_approved_at',
+        ]);
         $items = collect([$socialContent]);
         $stageInfo = $this->stageService->inspectMany($items);
         $thumbIds = collect([$socialContent->drive_thumbnail_file_id])
@@ -140,7 +168,11 @@ class SocialContentController extends Controller implements HasMiddleware
     {
         $arr = $item->toArray();
         $info = $stageInfo[$item->id] ?? null;
-        $arr['suggested_production_stage'] = $info['suggested_stage'] ?? $item->production_stage;
+        if ($item->story_id && $item->story) {
+            $arr['production_stage'] = $item->story->production_stage ?: 'script';
+            $arr['notes'] = $item->story->notes;
+        }
+        $arr['suggested_production_stage'] = $info['suggested_stage'] ?? $arr['production_stage'];
         $arr['production_assets'] = $info['assets'] ?? null;
         $arr['drive_media'] = array_map(
             fn ($slide) => $slide + ['thumbnail_url' => $thumbFiles->get($slide['id'])?->thumbnail_url],
@@ -190,7 +222,21 @@ class SocialContentController extends Controller implements HasMiddleware
         );
 
         $nextStatus = $data['status'] ?? $socialContent->status;
-        if ($nextStatus === 'scheduled' && $data['production_stage'] !== 'ready') {
+        $nextStoryId = array_key_exists('story_id', $data) ? $data['story_id'] : $socialContent->story_id;
+        $nextAccountId = $data['social_account_id'] ?? $socialContent->social_account_id;
+
+        if ($nextStoryId) {
+            try {
+                if ($nextStatus !== 'published') {
+                    $this->storyService->assertUniqueUnpublishedAccount((int) $nextStoryId, (int) $nextAccountId, $socialContent->id);
+                }
+                if ($nextStatus === 'scheduled') {
+                    $this->storyService->assertStoryReadyForPost((int) $nextStoryId, 'scheduled');
+                }
+            } catch (InvalidArgumentException $e) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+        } elseif ($nextStatus === 'scheduled' && $data['production_stage'] !== 'ready') {
             return response()->json([
                 'message' => "Only items in the 'ready' production stage can be scheduled (current stage: {$data['production_stage']}).",
             ], 422);
@@ -202,7 +248,10 @@ class SocialContentController extends Controller implements HasMiddleware
         $socialContent->update(array_merge($data, $scored));
         $this->audit->log('social_content_updated', $socialContent, "Updated {$socialContent->platform} content: {$socialContent->title}");
 
-        $arr = $socialContent->fresh()->load('account:id,platform,account_name,handle')->toArray();
+        $arr = $socialContent->fresh()->load([
+            'account:id,platform,account_name,handle',
+            'story:id,title,production_stage,notes,series,labels,drive_folder_id,script_approved_at',
+        ])->toArray();
         $arr['suggested_production_stage'] = $inspection['suggested_stage'];
         $arr['production_assets'] = $inspection['assets'];
 

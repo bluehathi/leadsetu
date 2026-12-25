@@ -228,7 +228,7 @@ class GoogleDriveService
         }
         $clauses[] = ($setupMode && ! $isLocked)
             ? "mimeType = 'application/vnd.google-apps.folder'"
-            : "(mimeType = 'application/vnd.google-apps.folder' or mimeType contains 'video/' or mimeType contains 'image/')";
+            : "(mimeType = 'application/vnd.google-apps.folder' or mimeType contains 'video/' or mimeType contains 'image/' or mimeType contains 'audio/' or mimeType = 'application/vnd.google-apps.document' or mimeType = 'text/plain' or mimeType = 'text/markdown' or mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')";
 
         $resp = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
             'q' => implode(' and ', $clauses),
