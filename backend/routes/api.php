@@ -101,6 +101,7 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('social/accounts', V1\SocialAccountController::class)->parameters(['accounts' => 'social_account']);
         Route::post('social/contents/optimize', [V1\SocialContentController::class, 'optimize']);
         Route::post('social/contents/{social_content}/publish-from-drive', [V1\GoogleDriveController::class, 'publishToYouTube']);
+        Route::post('social/contents/{social_content}/resolve-publish', [V1\GoogleDriveController::class, 'resolvePublish']);
         Route::post('social/contents/{social_content}/sync-youtube', [V1\GoogleDriveController::class, 'updateLiveYouTube']);
         Route::post('social/contents/{social_content}/sync-facebook', [V1\GoogleDriveController::class, 'updateLiveFacebook']);
         Route::post('social/accounts/{social_account}/sync-youtube-planner', [V1\GoogleDriveController::class, 'syncYouTubeToPlanner']);
@@ -123,7 +124,6 @@ Route::prefix('v1')->group(function () {
         Route::post('social/drive/lock-folder', [V1\GoogleDriveController::class, 'toggleLockFolder']);
         Route::delete('social/drive/disconnect', [V1\GoogleDriveController::class, 'disconnect']);
         Route::get('social/keywords', [V1\SocialGrowthController::class, 'keywords']);
-        Route::post('social/keywords/analyze', [V1\SocialGrowthController::class, 'analyzeKeyword']);
         Route::delete('social/keywords/{social_keyword}', [V1\SocialGrowthController::class, 'destroyKeyword']);
         Route::get('social/competitors', [V1\SocialGrowthController::class, 'competitors']);
         Route::post('social/competitors', [V1\SocialGrowthController::class, 'storeCompetitor']);
@@ -132,7 +132,6 @@ Route::prefix('v1')->group(function () {
         Route::delete('social/competitors/{social_competitor}', [V1\SocialGrowthController::class, 'destroyCompetitor']);
         Route::get('social/ideas', [V1\SocialGrowthController::class, 'ideas']);
         Route::get('social/best-posting-times', [V1\SocialGrowthController::class, 'bestPostingTimes']);
-        Route::post('social/ideas/generate', [V1\SocialGrowthController::class, 'generateIdeas']);
         Route::patch('social/ideas/{social_idea}/status', [V1\SocialGrowthController::class, 'updateIdeaStatus']);
         Route::post('social/ideas/{social_idea}/convert', [V1\SocialGrowthController::class, 'convertIdea']);
     });

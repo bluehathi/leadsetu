@@ -16,6 +16,26 @@ class SocialContent extends Model
     public const STATUSES = ['idea', 'competitor_idea', 'draft', 'scheduled', 'published'];
     public const TRIAL_STRATEGIES = ['SS_PERFORMANCE', 'MANUAL'];
 
+    public const CLEARED_PUBLISH_STATE = [
+        'publish_state' => null,
+        'publish_state_at' => null,
+        'publish_attempts' => 0,
+        'next_publish_attempt_at' => null,
+        'publish_last_error' => null,
+        'publish_error' => null,
+        'publish_stage' => null,
+        'publish_ref' => null,
+        'publish_ref_at' => null,
+    ];
+
+    /** Fields baked into an Instagram container when it is created. */
+    protected const UPLOADED_FIELDS = [
+        'social_account_id', 'title', 'description', 'hashtags', 'content_type', 'drive_file_id', 'drive_mime_type',
+        'drive_thumbnail_file_id', 'thumbnail_url', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy',
+    ];
+
+    protected $hidden = ['publish_ref'];
+
     protected $fillable = [
         'social_account_id',
         'platform',
@@ -70,6 +90,10 @@ class SocialContent extends Model
         'thumbnail_synced_at' => 'datetime',
         'pre_publish_issues' => 'array',
         'pre_publish_checked_at' => 'datetime',
+        'publish_state_at' => 'datetime',
+        'next_publish_attempt_at' => 'datetime',
+        'publish_ref_at' => 'datetime',
+        'publish_attempts' => 'integer',
         'pin_first_comment' => 'boolean',
         'contains_ai_content' => 'boolean',
         'is_trial_reel' => 'boolean',
@@ -78,6 +102,53 @@ class SocialContent extends Model
         'likes_count' => 'integer',
         'comments_count' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (SocialContent $content) {
+            if ($content->isDirty('publish_state')) {
+                return;
+            }
+
+            // Rescheduling a failed post, or marking it published by hand, starts it fresh.
+            $rescheduled = $content->isDirty(['status', 'scheduled_at'])
+                && ($content->publish_state === null ? $content->publish_error !== null : in_array($content->publish_state, ['failed', 'retrying'], true));
+            $markedPublished = $content->isDirty('status') && $content->status === 'published' && $content->publish_state === 'needs_review';
+            if ($rescheduled || $markedPublished) {
+                $content->forceFill(self::CLEARED_PUBLISH_STATE);
+
+                return;
+            }
+
+            // An unpublished container holds the old caption and media, so an edit must discard it.
+            if ($content->publish_stage === 'container' && $content->publish_state !== 'publishing' && $content->isDirty(self::UPLOADED_FIELDS)) {
+                $content->forceFill(['publish_stage' => null, 'publish_ref' => null, 'publish_ref_at' => null]);
+            }
+        });
+    }
+
+    /** The platform has confirmed this post exists. */
+    public function isLive(): bool
+    {
+        return match ($this->platform) {
+            'youtube' => ! empty($this->youtube_video_id),
+            'instagram' => ! empty($this->instagram_media_id) || ($this->status === 'published' && ! empty($this->published_url)),
+            default => $this->status === 'published' && ! empty($this->published_url),
+        };
+    }
+
+    /** Something was sent to the platform and we do not know yet whether it became a post. */
+    public function hasUploadInFlight(): bool
+    {
+        return in_array($this->publish_stage, ['uploading', 'submitting'], true);
+    }
+
+    /** Edits now would not reach the post that is on its way out. */
+    public function isPublishLocked(): bool
+    {
+        return in_array($this->publish_state, ['queued', 'publishing'], true)
+            || ($this->publish_state === 'retrying' && $this->hasUploadInFlight());
+    }
 
     public function account(): BelongsTo
     {

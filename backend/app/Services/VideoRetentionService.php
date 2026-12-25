@@ -75,7 +75,7 @@ class VideoRetentionService
         ]);
 
         if ($resp->status() === 401) {
-            $account->update(['status' => 'needs_reauth']);
+            app(SocialConnectionService::class)->markNeedsReauth($account, ucfirst($account->platform).' rejected the login.');
             throw new RuntimeException('YouTube authorization expired. Please reconnect your channel.');
         }
 
@@ -149,7 +149,7 @@ class VideoRetentionService
         ]);
 
         if ($insightsResp->status() === 401) {
-            $account->update(['status' => 'needs_reauth']);
+            app(SocialConnectionService::class)->markNeedsReauth($account, ucfirst($account->platform).' rejected the login.');
             throw new RuntimeException('Instagram authorization expired. Please reconnect your Instagram account.');
         }
 

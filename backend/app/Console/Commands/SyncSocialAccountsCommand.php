@@ -6,8 +6,10 @@ use App\Models\GoogleDriveConnection;
 use App\Models\SocialAccount;
 use App\Services\GoogleDriveService;
 use App\Services\NotificationService;
+use App\Services\SocialConnectionService;
 use App\Services\SocialOAuthSyncService;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\ConnectionException;
 
 class SyncSocialAccountsCommand extends Command
 {
@@ -15,10 +17,15 @@ class SyncSocialAccountsCommand extends Command
 
     protected $description = 'Auto-sync all connected YouTube & Instagram accounts and Drive metadata cache across workspaces';
 
-    public function handle(SocialOAuthSyncService $syncService, GoogleDriveService $driveService, NotificationService $notifications): int
+    public function handle(SocialOAuthSyncService $syncService, GoogleDriveService $driveService, SocialConnectionService $connections, NotificationService $notifications): int
     {
         $query = SocialAccount::withoutGlobalScopes()
-            ->where('status', 'connected');
+            // Recheck disconnected accounts now and then, so one flagged by mistake recovers by itself.
+            ->where(fn ($q) => $q->where('status', 'connected')->orWhere(
+                fn ($q) => $q->where('status', 'needs_reauth')->where(
+                    fn ($q) => $q->whereNull('connection_checked_at')->orWhere('connection_checked_at', '<', now()->subHours(6))
+                )
+            ));
 
         if ($platform = $this->option('platform')) {
             $query->where('platform', $platform);
@@ -34,20 +41,12 @@ class SyncSocialAccountsCommand extends Command
             } catch (\Throwable $e) {
                 $failed++;
                 report($e);
-                if (preg_match('/expired|reconnect|re-auth|reauth|authorization|invalid_grant|token/i', $e->getMessage())) {
-                    $account->update(['status' => 'needs_reauth']);
-                }
-                $this->warn("Account #{$account->id} ({$account->platform}) failed: {$e->getMessage()}");
-                $notifications->notifyWorkspace(
-                    (int) $account->workspace_id,
-                    'oauth',
-                    'account_sync_failed',
-                    'warning',
-                    ucfirst($account->platform) . ' account sync failed',
-                    "{$account->account_name} ({$account->handle}) needs attention: {$e->getMessage()}",
-                    '/social?tab=accounts',
-                    ['social_account_id' => $account->id, 'platform' => $account->platform]
-                );
+                // The original message can contain the request URL, including the access token.
+                $reason = $e instanceof ConnectionException
+                    ? 'Could not reach '.ucfirst($account->platform).'.'
+                    : 'Sync failed: '.$e->getMessage();
+                $connections->recordTemporaryFailure($account, $reason);
+                $this->warn("Account #{$account->id} ({$account->platform}) failed: {$reason}");
             }
         }
 

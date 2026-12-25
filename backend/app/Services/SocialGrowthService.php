@@ -6,7 +6,6 @@ use App\Models\SocialAccount;
 use App\Models\SocialCompetitor;
 use App\Models\SocialContent;
 use App\Models\SocialIdea;
-use App\Models\SocialKeyword;
 use App\Models\Workspace;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -429,45 +428,6 @@ class SocialGrowthService
     }
 
     /**
-     * Analyze a keyword and persist/update it in the workspace's keyword vault.
-     */
-    public function analyzeKeyword(string $keyword, string $platform = 'youtube', ?int $socialAccountId = null): SocialKeyword
-    {
-        $clean = trim($keyword);
-        $hash = crc32(mb_strtolower($clean).'|'.$platform);
-
-        $volume = 1200 + ($hash % 85000);
-        $competition = 18 + ($hash % 72);
-        $volumeScore = min(100, (int) round(($volume / 85000) * 100));
-        $overall = max(10, min(99, (int) round(($volumeScore * 0.6) + ((100 - $competition) * 0.4))));
-        $trends = ['rising', 'steady', 'declining'];
-        $trend = $trends[$hash % 3 === 2 ? 1 : ($overall >= 60 ? 0 : ($hash % 3))];
-
-        $related = [
-            "{$clean} tutorial",
-            "{$clean} tips",
-            "best {$clean} strategy",
-            "{$clean} for beginners",
-            "{$clean} 2026",
-        ];
-
-        return SocialKeyword::updateOrCreate(
-            [
-                'keyword' => $clean,
-                'platform' => $platform,
-            ],
-            [
-                'social_account_id' => $socialAccountId,
-                'search_volume' => $volume,
-                'competition_score' => $competition,
-                'overall_score' => $overall,
-                'trend' => $trend,
-                'related_tags' => $related,
-            ]
-        );
-    }
-
-    /**
      * Refresh account metrics timestamp (hook point for live YT/IG API sync).
      */
     public function syncAccount(SocialAccount $account): SocialAccount
@@ -480,98 +440,24 @@ class SocialGrowthService
         return $account->fresh();
     }
 
-    /**
-     * Generate daily vidIQ-style content ideas for an account or workspace.
-     */
-    public function generateIdeas(?SocialAccount $account = null, ?string $platform = null, ?string $niche = null): array
-    {
-        $resolvedPlatform = $account?->platform ?? $platform ?? 'youtube';
-        $resolvedNiche = trim((string) ($niche ?: $account?->niche ?: 'Digital Growth'));
-        $label = $account ? "{$account->account_name} ({$account->handle})" : $resolvedNiche;
-
-        $templates = $resolvedPlatform === 'youtube'
-            ? [
-                [
-                    'title' => "Why 90% Fail at {$resolvedNiche} (And How to Fix It)",
-                    'hook' => "If you're doing {$resolvedNiche} the 2024 way, your CTR is paying the price.",
-                    'angle' => 'Contrarian Breakdown',
-                    'predicted_score' => 88,
-                ],
-                [
-                    'title' => "My Exact {$resolvedNiche} Workflow for {$label}",
-                    'hook' => 'Here is the 15-minute system we use every week without burning out.',
-                    'angle' => 'Behind-the-Scenes System',
-                    'predicted_score' => 84,
-                ],
-                [
-                    'title' => "5 {$resolvedNiche} Tools That Actually Move the Needle",
-                    'hook' => "Skip the hype—only these 5 tools survived our 30-day test.",
-                    'angle' => 'Curated Stack',
-                    'predicted_score' => 81,
-                ],
-            ]
-            : [
-                [
-                    'title' => "3-Second Hook Formula for {$resolvedNiche} Reels",
-                    'hook' => 'Stop scrolling if your Reels die under 500 views.',
-                    'angle' => 'Reel Hook Tutorial',
-                    'predicted_score' => 90,
-                ],
-                [
-                    'title' => "Carousel: {$resolvedNiche} Checklist to Save & Share",
-                    'hook' => 'Swipe through the 6-step checklist we use for every client account.',
-                    'angle' => 'Saveable Carousel',
-                    'predicted_score' => 85,
-                ],
-                [
-                    'title' => "Case Study: Growing {$resolvedNiche} Reach by 3x",
-                    'hook' => 'We changed one thing in our caption + audio timing—here is the result.',
-                    'angle' => 'Proof & Case Study',
-                    'predicted_score' => 82,
-                ],
-            ];
-
-        $created = [];
-        foreach ($templates as $tpl) {
-            $created[] = SocialIdea::create([
-                'social_account_id' => $account?->id,
-                'platform' => $resolvedPlatform,
-                'title' => $tpl['title'],
-                'hook' => $tpl['hook'],
-                'angle' => $tpl['angle'],
-                'predicted_score' => $tpl['predicted_score'],
-                'status' => 'new',
-            ]);
-        }
-
-        return $created;
-    }
-
     public function convertIdeaToDraft(SocialIdea $idea, int $socialAccountId): SocialContent
     {
-        $scored = $this->scoreContent([
-            'platform' => $idea->platform,
-            'title' => $idea->title,
-            'hook' => $idea->hook,
-            'description' => '',
-            'tags' => [],
-            'hashtags' => [],
-        ]);
-
-        $content = SocialContent::create([
-            'social_account_id' => $socialAccountId,
-            'platform' => $idea->platform,
-            'content_type' => $idea->platform === 'youtube' ? 'video' : 'reel',
-            'title' => $idea->title,
-            'hook' => $idea->hook,
-            'status' => 'draft',
-            'seo_score' => $scored['seo_score'],
-            'seo_breakdown' => $scored['seo_breakdown'],
-        ]);
-
+        $content = $this->createDraft($socialAccountId, $idea->title, $idea->hook, $idea->target_keyword);
         $idea->update(['status' => 'converted']);
 
         return $content;
+    }
+
+    public function createDraft(int $socialAccountId, string $title, ?string $hook = null, ?string $keyword = null): SocialContent
+    {
+        $platform = SocialAccount::findOrFail($socialAccountId)->platform;
+        $data = ['platform' => $platform, 'title' => $title, 'hook' => $hook, 'target_keyword' => $keyword];
+
+        return SocialContent::create($data + [
+            'social_account_id' => $socialAccountId,
+            'content_type' => $platform === 'youtube' ? 'video' : 'reel',
+            'status' => 'draft',
+        ] + $this->scoreContent($data));
     }
 
     /**

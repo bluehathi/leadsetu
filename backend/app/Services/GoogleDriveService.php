@@ -2,21 +2,29 @@
 
 namespace App\Services;
 
+use App\Exceptions\PublishException;
 use App\Models\GoogleDriveConnection;
 use App\Models\GoogleDriveFile;
 use App\Models\SocialAccount;
 use App\Models\SocialContent;
 use App\Models\User;
+use GuzzleHttp\Psr7\LimitStream;
+use GuzzleHttp\Psr7\Utils;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Sleep;
 use RuntimeException;
+use Throwable;
 
 class GoogleDriveService
 {
     public function __construct(
         protected SocialOAuthSyncService $socialSync,
+        protected SocialConnectionService $connections,
     ) {
     }
 
@@ -122,6 +130,9 @@ class GoogleDriveService
                 'grant_type' => 'refresh_token',
             ]);
 
+            if ($refreshResp->serverError() || $refreshResp->status() === 429) {
+                throw PublishException::temporary('Google Drive is temporarily unavailable.');
+            }
             if (! $refreshResp->successful()) {
                 throw new RuntimeException('Google Drive token expired. Please reconnect Google Drive.');
             }
@@ -409,7 +420,7 @@ class GoogleDriveService
         return $result;
     }
 
-    public function publishContentToYouTube(
+    protected function publishContentToYouTube(
         SocialContent $content,
         GoogleDriveConnection $driveConn,
         string $privacyStatus = 'private'
@@ -427,12 +438,13 @@ class GoogleDriveService
 
         $ytToken = $this->socialSync->getFreshYouTubeToken($account);
         if (! $ytToken) {
-            throw new RuntimeException('YouTube channel token is missing or expired. Please reconnect your YouTube channel.');
+            throw $account->fresh()?->status === 'needs_reauth' || ! $account->access_token
+                ? PublishException::permanent('YouTube channel token is missing or expired. Please reconnect your YouTube channel.')
+                : PublishException::temporary('Could not refresh the YouTube login.');
         }
 
         $driveToken = $this->ensureFreshToken($driveConn);
         $tempVideoPath = tempnam(sys_get_temp_dir(), 'yt_drive_');
-        $tempThumbPath = null;
 
         try {
             // Stream video from Google Drive directly to disk to avoid loading large files into memory.
@@ -444,16 +456,93 @@ class GoogleDriveService
                     'supportsAllDrives' => 'true',
                 ]);
 
+            if ($downloadResp->serverError() || $downloadResp->status() === 429) {
+                throw PublishException::temporary('Google Drive could not send the video file.');
+            }
+            clearstatcache(true, $tempVideoPath);
             if (! $downloadResp->successful() || ! file_exists($tempVideoPath) || filesize($tempVideoPath) === 0) {
-                throw new RuntimeException('Failed to download video file from Google Drive.');
+                throw PublishException::permanent('Failed to download video file from Google Drive.');
             }
 
-            $fileSize = filesize($tempVideoPath);
-            $mimeType = $content->drive_mime_type ?: 'video/mp4';
+            $youtubeVideoId = $this->uploadVideoToYouTube($content, $account, $ytToken, $privacyStatus, $tempVideoPath);
+        } finally {
+            if ($tempVideoPath && file_exists($tempVideoPath)) {
+                @unlink($tempVideoPath);
+            }
+        }
 
+        // Save the video ID before anything else can fail, so the video is never uploaded twice.
+        $content->forceFill([
+            'youtube_video_id' => $youtubeVideoId,
+            'status' => 'published',
+            'published_at' => now(),
+            'thumbnail_status' => null,
+            'thumbnail_error' => null,
+            'thumbnail_synced_at' => null,
+        ])->save();
+
+        if ($content->drive_thumbnail_file_id) {
+            try {
+                $this->uploadYouTubeThumbnailFromDrive($content, $ytToken, $youtubeVideoId, false);
+            } catch (Throwable) {
+                $content->forceFill(['thumbnail_status' => 'failed', 'thumbnail_error' => 'Thumbnail upload failed.'])->save();
+            }
+            if ($content->thumbnail_status === 'failed') {
+                app(NotificationService::class)->notifyWorkspace(
+                    (int) $content->workspace_id,
+                    'social_publish',
+                    'youtube_thumbnail_failed',
+                    'warning',
+                    'YouTube thumbnail upload failed',
+                    "Video '{$content->title}' published, but custom thumbnail failed: {$content->thumbnail_error}",
+                    '/social?tab=content',
+                    ['social_content_id' => $content->id, 'youtube_video_id' => $youtubeVideoId]
+                );
+            }
+        }
+
+        $this->tryPostFirstComment($content);
+
+        return $content->fresh()->load('account:id,platform,account_name,handle');
+    }
+
+    /**
+     * Upload through a resumable session. The session is saved before the file is sent, so after a
+     * failure the next attempt asks YouTube what it received and continues from there.
+     */
+    protected function uploadVideoToYouTube(
+        SocialContent $content,
+        SocialAccount $account,
+        string $ytToken,
+        string $privacyStatus,
+        string $videoPath
+    ): string {
+        $fileSize = filesize($videoPath);
+        $mimeType = $content->drive_mime_type ?: 'video/mp4';
+        $offset = 0;
+
+        if ($content->publish_stage === 'uploading' && $content->publish_ref) {
+            $uploadUrl = $content->publish_ref;
+            $probe = Http::withoutRedirecting()
+                ->timeout(60)
+                ->withHeaders(['Content-Range' => "bytes */{$fileSize}"])
+                ->withBody('', $mimeType)
+                ->put($uploadUrl);
+
+            if ($probe->successful() && $probe->json('id')) {
+                return (string) $probe->json('id');
+            }
+            if ($probe->serverError() || $probe->status() === 429) {
+                throw PublishException::temporary('YouTube could not confirm the upload status.');
+            }
+            if ($probe->status() !== 308) {
+                throw PublishException::uncertain('YouTube no longer has the upload session, so LeadSetu cannot tell whether the video was received.');
+            }
+            if (preg_match('/bytes=0-(\d+)/', (string) $probe->header('Range'), $m)) {
+                $offset = (int) $m[1] + 1;
+            }
+        } else {
             $description = $this->appendMissingHashtags((string) ($content->description ?? ''), $content->hashtags);
-
-            // Step 1: Initiate YouTube resumable upload session.
             $initResp = Http::withToken($ytToken)
                 ->withHeaders([
                     'X-Upload-Content-Length' => (string) $fileSize,
@@ -472,108 +561,87 @@ class GoogleDriveService
                     ],
                 ]);
 
-            if ($initResp->status() === 401 || $initResp->status() === 403) {
-                $msg = $initResp->json('error.message') ?: 'YouTube upload permission missing. Please reconnect your YouTube channel to grant upload permission.';
-                throw new RuntimeException($msg);
-            }
-
             $uploadUrl = $initResp->header('Location');
             if (! $initResp->successful() || ! $uploadUrl) {
-                throw new RuntimeException('Failed to initialize YouTube upload: '.($initResp->json('error.message') ?: $initResp->status()));
+                throw $this->youTubeError($initResp, $account, 'Failed to initialize YouTube upload');
             }
+            $this->savePublishProgress($content, 'uploading', $uploadUrl);
+        }
 
-            // Step 2: Upload the video file stream to the resumable upload URL.
-            $stream = fopen($tempVideoPath, 'rb');
-            $uploadResp = Http::withHeaders([
-                'Content-Type' => $mimeType,
-                'Content-Length' => (string) $fileSize,
-            ])
+        $stream = new LimitStream(Utils::streamFor(fopen($videoPath, 'rb')), -1, $offset);
+        try {
+            $headers = ['Content-Type' => $mimeType, 'Content-Length' => (string) ($fileSize - $offset)];
+            if ($offset > 0) {
+                $headers['Content-Range'] = "bytes {$offset}-".($fileSize - 1)."/{$fileSize}";
+            }
+            $uploadResp = Http::withoutRedirecting()
+                ->withHeaders($headers)
                 ->timeout(600)
                 ->withBody($stream, $mimeType)
                 ->put($uploadUrl);
-
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-
-            if (! $uploadResp->successful()) {
-                throw new RuntimeException('YouTube video upload failed: '.($uploadResp->json('error.message') ?: $uploadResp->status()));
-            }
-
-            $youtubeVideoId = $uploadResp->json('id');
-            $thumbStatus = null;
-            $thumbError = null;
-            $thumbSyncedAt = null;
-
-            // Step 3: Optionally upload custom thumbnail if attached from Drive.
-            if ($youtubeVideoId && $content->drive_thumbnail_file_id) {
-                $tempThumbPath = tempnam(sys_get_temp_dir(), 'yt_thumb_');
-                $thumbDownload = Http::withToken($driveToken)
-                    ->timeout(60)
-                    ->sink($tempThumbPath)
-                    ->get("https://www.googleapis.com/drive/v3/files/{$content->drive_thumbnail_file_id}", [
-                        'alt' => 'media',
-                        'supportsAllDrives' => 'true',
-                    ]);
-
-                if ($thumbDownload->successful() && file_exists($tempThumbPath) && filesize($tempThumbPath) > 0) {
-                    $thumbMime = strtolower((string) strtok((string) ($thumbDownload->header('Content-Type') ?: 'image/jpeg'), ';'));
-                    if (! str_starts_with($thumbMime, 'image/')) {
-                        $thumbMime = 'image/jpeg';
-                    }
-                    $thumbStream = fopen($tempThumbPath, 'rb');
-                    $thumbSetResp = Http::withToken($ytToken)
-                        ->withBody($thumbStream, $thumbMime)
-                        ->post("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={$youtubeVideoId}");
-                    if (is_resource($thumbStream)) {
-                        fclose($thumbStream);
-                    }
-                    if (! $thumbSetResp->successful()) {
-                        $thumbErr = $thumbSetResp->json('error.message') ?: ('HTTP ' . $thumbSetResp->status());
-                        $thumbStatus = 'failed';
-                        $thumbError = $thumbErr;
-                        \Illuminate\Support\Facades\Log::warning("YouTube thumbnail upload failed for content #{$content->id} ({$youtubeVideoId}): {$thumbErr}");
-                        app(NotificationService::class)->notifyWorkspace(
-                            (int) $content->workspace_id,
-                            'social_publish',
-                            'youtube_thumbnail_failed',
-                            'warning',
-                            'YouTube thumbnail upload failed',
-                            "Video '{$content->title}' published, but custom thumbnail failed: {$thumbErr}",
-                            '/social?tab=content',
-                            ['social_content_id' => $content->id, 'youtube_video_id' => $youtubeVideoId]
-                        );
-                    } else {
-                        $thumbStatus = $content->content_type === 'short' ? 'ignored_on_short' : 'uploaded';
-                        $thumbSyncedAt = now();
-                    }
-                } else {
-                    $thumbStatus = 'failed';
-                    $thumbError = 'Failed to download thumbnail from Google Drive.';
-                    \Illuminate\Support\Facades\Log::warning("Failed to download Drive thumbnail {$content->drive_thumbnail_file_id} for content #{$content->id}");
-                }
-            }
-
-            $content->forceFill([
-                'youtube_video_id' => $youtubeVideoId,
-                'status' => 'published',
-                'published_at' => now(),
-                'thumbnail_status' => $thumbStatus,
-                'thumbnail_error' => $thumbError,
-                'thumbnail_synced_at' => $thumbSyncedAt,
-            ])->save();
-
-            $this->tryPostFirstComment($content);
-
-            return $content->fresh()->load('account:id,platform,account_name,handle');
         } finally {
-            if ($tempVideoPath && file_exists($tempVideoPath)) {
-                @unlink($tempVideoPath);
-            }
-            if ($tempThumbPath && file_exists($tempThumbPath)) {
-                @unlink($tempThumbPath);
-            }
+            $stream->close();
         }
+
+        if ($uploadResp->successful() && $uploadResp->json('id')) {
+            return (string) $uploadResp->json('id');
+        }
+        if ($uploadResp->successful() || $uploadResp->status() === 308) {
+            throw PublishException::temporary('YouTube has not confirmed the full upload yet.');
+        }
+
+        $error = $this->youTubeError($uploadResp, $account, 'YouTube video upload failed');
+        if ($error->kind === PublishException::PERMANENT) {
+            $this->savePublishProgress($content, null);
+        }
+        throw $error;
+    }
+
+    protected function youTubeError(Response $resp, SocialAccount $account, string $fallback): PublishException
+    {
+        $message = $fallback.': '.($resp->json('error.message') ?: "HTTP {$resp->status()}");
+        $reason = (string) $resp->json('error.errors.0.reason');
+
+        if ($resp->status() === 401) {
+            $this->connections->markNeedsReauth($account, 'YouTube rejected the login.');
+
+            return PublishException::permanent('YouTube login expired. Please reconnect your YouTube channel.');
+        }
+        if ($resp->serverError() || $resp->status() === 429 || in_array($reason, ['rateLimitExceeded', 'userRateLimitExceeded', 'backendError'], true)) {
+            return PublishException::temporary($message);
+        }
+
+        return PublishException::permanent($message);
+    }
+
+    protected function metaError(Response $resp, SocialAccount $account, string $fallback): PublishException
+    {
+        $platform = ucfirst($account->platform);
+        $message = $resp->json('error.message') ?: $fallback;
+
+        if (SocialConnectionService::isMetaLoginError($resp)) {
+            $this->connections->markNeedsReauth($account, $message);
+
+            return PublishException::permanent("{$platform} login expired. Please reconnect your {$platform} account.");
+        }
+
+        // Unknown/service errors, rate limits, and "media not ready".
+        $temporary = $resp->serverError()
+            || $resp->status() === 429
+            || $resp->json('error.is_transient') === true
+            || in_array((int) $resp->json('error.code'), [1, 2, 4, 17, 32, 341, 613, 9007], true);
+
+        return $temporary ? PublishException::temporary($message) : PublishException::permanent($message);
+    }
+
+    /** Remember how far a publish got on the platform. */
+    protected function savePublishProgress(SocialContent $content, ?string $stage, ?string $ref = null): void
+    {
+        $content->forceFill([
+            'publish_stage' => $stage,
+            'publish_ref' => $ref,
+            'publish_ref_at' => $stage === null ? null : now(),
+        ])->save();
     }
 
     /**
@@ -633,7 +701,7 @@ class GoogleDriveService
         ];
     }
 
-    public function publishContentToInstagram(SocialContent $content, GoogleDriveConnection $driveConn): SocialContent
+    protected function publishContentToInstagram(SocialContent $content, GoogleDriveConnection $driveConn): SocialContent
     {
         $this->assertDriveLocked($driveConn);
         $fileId = $content->drive_file_id ?: $content->drive_thumbnail_file_id;
@@ -691,65 +759,96 @@ class GoogleDriveService
             ];
         }
 
-        $createResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media", $containerParams);
-        if (! $createResp->successful() || ! ($creationId = $createResp->json('id'))) {
-            $msg = $createResp->json('error.message') ?: 'Failed to create Instagram media container.';
-            throw new RuntimeException($msg);
+        $finalCaption = $containerParams['caption'];
+        $creationId = in_array($content->publish_stage, ['container', 'submitting'], true) ? $content->publish_ref : null;
+        if (! $creationId) {
+            $createResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media", $containerParams);
+            if (! $createResp->successful() || ! ($creationId = $createResp->json('id'))) {
+                throw $this->metaError($createResp, $account, 'Failed to create Instagram media container.');
+            }
+            $this->savePublishProgress($content, 'container', (string) $creationId);
         }
 
         if (function_exists('set_time_limit')) {
-            @set_time_limit(180);
+            @set_time_limit(PHP_SAPI === 'cli' ? 0 : 180);
         }
 
         // Poll container status until FINISHED (large Reels can take 60-120s to process).
         $lastStatusCode = null;
         for ($i = 0; $i < 40; $i++) {
             $statusResp = Http::get("https://graph.facebook.com/{$version}/{$creationId}", [
-                'fields' => 'status_code',
+                'fields' => 'status_code,status',
                 'access_token' => $account->access_token,
             ]);
-            $code = $statusResp->json('status_code');
-            $lastStatusCode = $code;
-            if ($code === 'FINISHED') {
+            if ($statusResp->failed()) {
+                $error = $this->metaError($statusResp, $account, 'Could not check the Instagram upload.');
+                if ($error->kind === PublishException::PERMANENT) {
+                    throw $error;
+                }
+            }
+            $lastStatusCode = $statusResp->json('status_code');
+            if (in_array($lastStatusCode, ['FINISHED', 'PUBLISHED'], true)) {
                 break;
             }
-            if ($code === 'ERROR') {
-                throw new RuntimeException('Instagram rejected or failed to process the media file.');
+            if ($lastStatusCode === 'ERROR') {
+                $detail = $statusResp->json('status');
+                $this->savePublishProgress($content, null);
+                throw PublishException::permanent('Instagram rejected or failed to process the media file.'.($detail ? " ({$detail})" : ''));
             }
-            sleep(3);
+            if ($lastStatusCode === 'EXPIRED') {
+                // An expired container was never published, so a new one is safe.
+                $this->savePublishProgress($content, null);
+                throw PublishException::temporary('The Instagram upload expired before it was published.');
+            }
+            Sleep::for(3)->seconds();
         }
 
-        if ($lastStatusCode !== 'FINISHED') {
-            throw new RuntimeException('Instagram is still processing this video (status: ' . ($lastStatusCode ?: 'IN_PROGRESS') . '). Please retry in a moment.');
-        }
-
-        $publishResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media_publish", [
-            'creation_id' => $creationId,
-            'access_token' => $account->access_token,
-        ]);
-
-        if (! $publishResp->successful() && str_contains((string) $publishResp->json('error.message'), 'Media ID is not available')) {
-            sleep(3);
-            $publishResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media_publish", [
+        if ($lastStatusCode === 'PUBLISHED') {
+            // An earlier attempt went through but its reply was lost.
+            $live = $this->findInstagramPost($account, $version, $finalCaption, $content);
+            $mediaId = $live['id'] ?? null;
+            $permalink = $live['permalink'] ?? null;
+        } elseif ($lastStatusCode !== 'FINISHED') {
+            throw PublishException::temporary('Instagram is still processing this video.');
+        } else {
+            $this->savePublishProgress($content, 'submitting', (string) $creationId);
+            $publish = fn () => Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media_publish", [
                 'creation_id' => $creationId,
                 'access_token' => $account->access_token,
             ]);
-        }
+            $publishResp = $publish();
+            if (! $publishResp->successful() && str_contains((string) $publishResp->json('error.message'), 'Media ID is not available')) {
+                Sleep::for(3)->seconds();
+                $publishResp = $publish();
+            }
 
-        if (! $publishResp->successful() || ! ($mediaId = $publishResp->json('id'))) {
-            $msg = $publishResp->json('error.message') ?: 'Failed to publish Instagram post.';
-            throw new RuntimeException($msg);
-        }
+            if (! $publishResp->successful()) {
+                $error = $this->metaError($publishResp, $account, 'Failed to publish Instagram post.');
+                if ($error->kind === PublishException::PERMANENT) {
+                    $this->savePublishProgress($content, null);
+                }
+                throw $error;
+            }
+            $mediaId = $publishResp->json('id');
+            if (! $mediaId) {
+                throw PublishException::temporary('Instagram did not confirm the post.');
+            }
 
-        $permalinkResp = Http::get("https://graph.facebook.com/{$version}/{$mediaId}", [
-            'fields' => 'permalink',
-            'access_token' => $account->access_token,
-        ]);
+            $content->forceFill(['instagram_media_id' => $mediaId, 'status' => 'published', 'published_at' => now()])->save();
+            try {
+                $permalink = Http::get("https://graph.facebook.com/{$version}/{$mediaId}", [
+                    'fields' => 'permalink',
+                    'access_token' => $account->access_token,
+                ])->json('permalink');
+            } catch (ConnectionException) {
+                $permalink = null;
+            }
+        }
 
         $hasIgCover = $isVideo && (bool) $content->drive_thumbnail_file_id;
         $content->forceFill([
             'instagram_media_id' => $mediaId,
-            'published_url' => $permalinkResp->successful() ? ($permalinkResp->json('permalink') ?: null) : null,
+            'published_url' => $permalink ?: null,
             'status' => 'published',
             'published_at' => now(),
             'thumbnail_status' => $hasIgCover ? 'uploaded' : null,
@@ -762,7 +861,7 @@ class GoogleDriveService
         return $content->fresh()->load('account:id,platform,account_name,handle');
     }
 
-    public function publishContentToFacebook(SocialContent $content, GoogleDriveConnection $driveConn): SocialContent
+    protected function publishContentToFacebook(SocialContent $content, GoogleDriveConnection $driveConn): SocialContent
     {
         $account = $content->account;
         if (! $account || $account->platform !== 'facebook' || ! $account->external_id) {
@@ -781,61 +880,129 @@ class GoogleDriveService
         $fileId = $content->drive_file_id ?: $content->drive_thumbnail_file_id;
         $isVideo = (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
 
+        if ($content->publish_stage === 'submitting') {
+            // An earlier attempt was sent but never confirmed. Never send again unless we know it failed.
+            $postId = $this->findFacebookPost($account, $version, $message, $isVideo, $content);
+            if (! $postId) {
+                throw PublishException::uncertain('Facebook did not confirm this post, and LeadSetu could not find it on the Page.');
+            }
+
+            return $this->finishFacebookPublish($content, $driveConn, $account, $version, $postId, $isVideo ? $postId : null);
+        }
+
+        $base = "https://graph.facebook.com/{$version}/{$account->external_id}";
         if ($fileId) {
             $this->assertDriveLocked($driveConn);
             $mediaUrl = URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(15), [
                 'workspaceId' => $content->workspace_id,
                 'fileId' => $fileId,
             ]);
-
-            if ($isVideo) {
-                $resp = Http::timeout(120)->post("https://graph-video.facebook.com/{$version}/{$account->external_id}/videos", [
+            [$url, $params] = $isVideo
+                ? ["https://graph-video.facebook.com/{$version}/{$account->external_id}/videos", [
                     'file_url' => $mediaUrl,
                     'title' => mb_substr($content->title, 0, 255),
                     'description' => $message,
-                    'access_token' => $account->access_token,
-                ]);
-            } else {
-                $resp = Http::timeout(60)->post("https://graph.facebook.com/{$version}/{$account->external_id}/photos", [
-                    'url' => $mediaUrl,
-                    'caption' => $message,
-                    'access_token' => $account->access_token,
-                ]);
-            }
+                ]]
+                : ["{$base}/photos", ['url' => $mediaUrl, 'caption' => $message]];
         } else {
-            $resp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/feed", [
-                'message' => $message,
-                'access_token' => $account->access_token,
-            ]);
+            [$url, $params] = ["{$base}/feed", ['message' => $message]];
         }
+
+        $this->savePublishProgress($content, 'submitting');
+        $resp = Http::timeout($isVideo ? 120 : 60)->post($url, $params + ['access_token' => $account->access_token]);
 
         if (! $resp->successful()) {
-            $msg = $resp->json('error.message') ?: 'Failed to publish to Facebook Page.';
-            throw new RuntimeException($msg);
+            // A server error or "unknown error" can still have created the post; other errors are clear rejections.
+            $unclear = $resp->serverError() || in_array((int) $resp->json('error.code'), [1, 2], true);
+            if (! $unclear) {
+                $this->savePublishProgress($content, null);
+            }
+            throw $this->metaError($resp, $account, 'Failed to publish to Facebook Page.');
         }
 
-        $fbVideoId = $isVideo ? $resp->json('id') : null;
-        $fbThumbStatus = null;
-        $fbThumbSyncedAt = null;
-        if ($fbVideoId && $content->drive_thumbnail_file_id) {
-            $this->tryUploadFacebookVideoThumbnail($driveConn, $account, (string) $fbVideoId, $content->drive_thumbnail_file_id, $version);
-            $fbThumbStatus = 'uploaded';
-            $fbThumbSyncedAt = now();
-        }
+        return $this->finishFacebookPublish(
+            $content,
+            $driveConn,
+            $account,
+            $version,
+            $resp->json('post_id') ?: $resp->json('id'),
+            $isVideo ? $resp->json('id') : null
+        );
+    }
 
-        $postId = $resp->json('post_id') ?: $resp->json('id');
+    protected function finishFacebookPublish(
+        SocialContent $content,
+        GoogleDriveConnection $driveConn,
+        SocialAccount $account,
+        string $version,
+        ?string $postId,
+        ?string $fbVideoId
+    ): SocialContent {
         $content->forceFill([
             'published_url' => $postId ? "https://www.facebook.com/{$postId}" : "https://www.facebook.com/{$account->external_id}",
             'status' => 'published',
             'published_at' => now(),
-            'thumbnail_status' => $fbThumbStatus,
+            'thumbnail_status' => null,
             'thumbnail_error' => null,
-            'thumbnail_synced_at' => $fbThumbSyncedAt,
+            'thumbnail_synced_at' => null,
         ])->save();
+
+        if ($fbVideoId && $content->drive_thumbnail_file_id) {
+            $this->tryUploadFacebookVideoThumbnail($driveConn, $account, $fbVideoId, $content->drive_thumbnail_file_id, $version);
+            $content->forceFill(['thumbnail_status' => 'uploaded', 'thumbnail_synced_at' => now()])->save();
+        }
 
         $this->tryPostFirstComment($content, $postId);
 
         return $content->fresh()->load('account:id,platform,account_name,handle');
+    }
+
+    /** Find a recent post on the Page with exactly this text, sent since this publish began. */
+    protected function findFacebookPost(SocialAccount $account, string $version, string $message, bool $isVideo, SocialContent $content): ?string
+    {
+        $field = $isVideo ? 'description' : 'message';
+        $resp = Http::get("https://graph.facebook.com/{$version}/{$account->external_id}/".($isVideo ? 'videos' : 'published_posts'), [
+            'fields' => "id,{$field},created_time",
+            'limit' => 25,
+            'access_token' => $account->access_token,
+        ]);
+        if ($resp->failed()) {
+            $error = $this->metaError($resp, $account, 'Could not check the Facebook Page.');
+            throw $error->kind === PublishException::TEMPORARY ? $error : PublishException::uncertain($error->getMessage());
+        }
+
+        return $this->matchRecentPost($resp->json('data', []), $field, 'created_time', $message, $content)['id'] ?? null;
+    }
+
+    protected function findInstagramPost(SocialAccount $account, string $version, string $caption, SocialContent $content): ?array
+    {
+        $resp = Http::get("https://graph.facebook.com/{$version}/{$account->external_id}/media", [
+            'fields' => 'id,caption,permalink,timestamp',
+            'limit' => 25,
+            'access_token' => $account->access_token,
+        ]);
+
+        return $this->matchRecentPost($resp->json('data') ?? [], 'caption', 'timestamp', $caption, $content);
+    }
+
+    protected function matchRecentPost(array $posts, string $textField, string $timeField, string $text, SocialContent $content): ?array
+    {
+        $normalize = fn (?string $value) => trim((string) preg_replace('/\s+/u', ' ', (string) $value));
+        $wanted = $normalize($text);
+        $since = $content->publish_ref_at?->copy()->subMinutes(2);
+        if ($wanted === '' || ! $since) {
+            return null;
+        }
+
+        foreach ($posts as $post) {
+            if ($normalize($post[$textField] ?? null) === $wanted
+                && ! empty($post[$timeField])
+                && \Illuminate\Support\Carbon::parse($post[$timeField])->gte($since)) {
+                return $post;
+            }
+        }
+
+        return null;
     }
 
     protected function tryUploadFacebookVideoThumbnail(
@@ -1007,57 +1174,34 @@ class GoogleDriveService
     }
 
     /**
-     * Publish a Content Planner item immediately to its target platform,
-     * clearing publish_error on success or recording it on failure.
+     * Send a planner item to its platform. Call this only through SocialPublishService,
+     * which prevents double posting and handles retries.
      */
     public function publishContent(SocialContent $content, string $privacyStatus = 'public'): SocialContent
     {
         $content->loadMissing('account');
         $account = $content->account;
         if (! $account) {
-            throw new RuntimeException('Target social account not found.');
+            throw PublishException::permanent('Target social account not found.');
         }
-
-        $alreadyPublished = ($account->platform === 'youtube' && ! empty($content->youtube_video_id))
-            || ($account->platform === 'instagram' && ! empty($content->instagram_media_id))
-            || ($account->platform === 'facebook' && $content->status === 'published' && ! empty($content->published_url));
-
-        if ($alreadyPublished) {
-            throw new RuntimeException('Content is already published.');
+        if ($content->isLive()) {
+            throw PublishException::permanent('Content is already published.');
         }
 
         $driveConn = GoogleDriveConnection::withoutGlobalScopes()
             ->where('workspace_id', $content->workspace_id)
             ->first();
-
-        try {
-            if ($account->platform === 'youtube') {
-                if (! $driveConn) {
-                    throw new RuntimeException('Google Drive is not connected.');
-                }
-                $updated = $this->publishContentToYouTube($content, $driveConn, $privacyStatus);
-            } elseif ($account->platform === 'instagram') {
-                if (! $driveConn) {
-                    throw new RuntimeException('Google Drive is not connected.');
-                }
-                $updated = $this->publishContentToInstagram($content, $driveConn);
-            } elseif ($account->platform === 'facebook') {
-                $hasMedia = (bool) ($content->drive_file_id ?: $content->drive_thumbnail_file_id);
-                if ($hasMedia && ! $driveConn) {
-                    throw new RuntimeException('Google Drive is not connected for attached media.');
-                }
-                $updated = $this->publishContentToFacebook($content, $driveConn ?? new GoogleDriveConnection());
-            } else {
-                throw new RuntimeException("Unsupported platform for publishing: {$account->platform}");
-            }
-
-            $updated->forceFill(['publish_error' => null])->save();
-
-            return $updated->fresh()->load('account:id,platform,account_name,handle');
-        } catch (Throwable $e) {
-            $content->forceFill(['publish_error' => $e->getMessage()])->save();
-            throw $e;
+        $needsDrive = $account->platform !== 'facebook' || $content->drive_file_id || $content->drive_thumbnail_file_id;
+        if ($needsDrive && ! $driveConn) {
+            throw PublishException::permanent('Google Drive is not connected.');
         }
+
+        return match ($account->platform) {
+            'youtube' => $this->publishContentToYouTube($content, $driveConn, $privacyStatus),
+            'instagram' => $this->publishContentToInstagram($content, $driveConn),
+            'facebook' => $this->publishContentToFacebook($content, $driveConn ?? new GoogleDriveConnection()),
+            default => throw PublishException::permanent("Unsupported platform for publishing: {$account->platform}"),
+        };
     }
 
     public function createFolder(GoogleDriveConnection $conn, string $name, ?string $parentFolderId = null): array

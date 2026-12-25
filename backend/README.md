@@ -26,7 +26,11 @@ php artisan migrate
 php artisan db:seed --class=PermissionSeeder && php artisan db:seed --class=RoleSeeder   # required: sign-up assigns the "WorkSpace Owner" role
 php artisan serve            # http://localhost:8000
 php artisan queue:work       # campaigns are sent in the background
+php artisan schedule:work    # publishes social posts; in production use cron: * * * * * php artisan schedule:run
 ```
+
+Social posts use their own `social` queue connection. The scheduler starts its two workers every minute, so
+they need no extra process. The server needs the `pcntl` extension for upload timeouts.
 
 See the root README for the environment variables (`APP_URL`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS`, ...).
 
@@ -47,3 +51,9 @@ server-controlled fields being ignored. New resources should use `Tests\Concerns
 3. `Store*Request`/`Update*Request` that authorize through the policy and scope foreign keys to the workspace.
 4. Service for the logic, API Resource for the JSON, controller `implements HasMiddleware` using `resourcePolicy()`.
 5. Routes in the `/api/v1` business group; tests as above.
+
+### Performance history and weekly plan (MCP)
+
+- `social:sync` stores one channel snapshot per day and each post's numbers at 24 hours, 48 hours and 7 days. History starts at deployment; a reading missed while a channel is disconnected cannot be recovered.
+- `get_channel_growth` and `get_post_performance` read that history.
+- Weekly plan: `get_weekly_plan_brief` → `propose_weekly_plan` → the user approves → `approve_weekly_plan`. Proposals schedule nothing. Approved posts with media are scheduled and publish automatically; the rest become dated drafts.

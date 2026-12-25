@@ -3,8 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Social\AnalyzeKeywordRequest;
-use App\Http\Requests\Social\GenerateIdeasRequest;
 use App\Http\Requests\Social\StoreCompetitorRequest;
 use App\Models\SocialAccount;
 use App\Models\SocialCompetitor;
@@ -35,20 +33,6 @@ class SocialGrowthController extends Controller
         }
 
         return response()->json(['data' => $query->latest()->get()]);
-    }
-
-    public function analyzeKeyword(AnalyzeKeywordRequest $request): JsonResponse
-    {
-        Gate::authorize('create', SocialKeyword::class);
-
-        $data = $request->validated();
-        $keyword = $this->growth->analyzeKeyword(
-            $data['keyword'],
-            $data['platform'],
-            $data['social_account_id'] ?? null,
-        );
-
-        return response()->json(['data' => $keyword], 201);
     }
 
     public function destroyKeyword(SocialKeyword $socialKeyword): JsonResponse
@@ -191,34 +175,6 @@ class SocialGrowthController extends Controller
         }
 
         return response()->json(['data' => $query->latest()->get()]);
-    }
-
-    public function generateIdeas(GenerateIdeasRequest $request): JsonResponse
-    {
-        Gate::authorize('create', SocialIdea::class);
-
-        $data = $request->validated();
-        $account = isset($data['social_account_id'])
-            ? SocialAccount::findOrFail($data['social_account_id'])
-            : null;
-
-        $ideas = $this->growth->generateIdeas(
-            $account,
-            $data['platform'] ?? null,
-            $data['niche'] ?? null,
-        );
-
-        app(\App\Services\NotificationService::class)->notifyWorkspace(
-            (int) $request->user()?->workspace_id,
-            'ai_ideas',
-            'ideas_generated',
-            'success',
-            count($ideas) . ' Daily AI Ideas ready',
-            'Fresh content ideas have been generated in Growth Studio.',
-            '/social?tab=ideas'
-        );
-
-        return response()->json(['data' => $ideas], 201);
     }
 
     public function updateIdeaStatus(Request $request, SocialIdea $socialIdea): JsonResponse

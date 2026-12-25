@@ -32,7 +32,9 @@ class PrePublishCheckService
                 $issues[] = ucfirst($account->platform).' access token is missing — connect via OAuth.';
             } elseif ($account->platform === 'youtube') {
                 $ytToken = $this->oauthSync->getFreshYouTubeToken($account);
-                if (! $ytToken) {
+                if (! $ytToken && $account->fresh()?->status !== 'needs_reauth') {
+                    $warnings[] = 'YouTube could not be reached to check the login. LeadSetu will try again.';
+                } elseif (! $ytToken) {
                     $issues[] = 'YouTube token expired — reconnect channel before publish.';
                 }
             } elseif (in_array($account->platform, ['instagram', 'facebook'], true) && ! $account->external_id) {

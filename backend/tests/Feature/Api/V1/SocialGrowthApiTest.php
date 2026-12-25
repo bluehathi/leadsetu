@@ -147,18 +147,6 @@ class SocialGrowthApiTest extends TestCase
             'niche' => 'Reels Growth',
         ])->assertCreated()->json('data');
 
-        // Keyword research
-        $this->postJson('/api/v1/social/keywords/analyze', [
-            'keyword' => 'instagram reels hooks',
-            'platform' => 'instagram',
-            'social_account_id' => $ig['id'],
-        ])->assertCreated()
-            ->assertJsonPath('data.keyword', 'instagram reels hooks');
-
-        $this->getJson('/api/v1/social/keywords')
-            ->assertOk()
-            ->assertJsonCount(1, 'data');
-
         // Competitor tracking
         $this->postJson('/api/v1/social/competitors', [
             'social_account_id' => $ig['id'],
@@ -174,14 +162,13 @@ class SocialGrowthApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data');
 
-        // Daily ideas generation & convert to draft
-        $ideas = $this->postJson('/api/v1/social/ideas/generate', [
-            'social_account_id' => $ig['id'],
-        ])->assertCreated()->json('data');
+        // Static generation is gone; ideas and keywords arrive through MCP
+        $this->postJson('/api/v1/social/ideas/generate')->assertNotFound();
+        $this->postJson('/api/v1/social/keywords/analyze')->assertStatus(405);
 
-        $this->assertCount(3, $ideas);
+        $idea = \App\Models\SocialIdea::create(['social_account_id' => $ig['id'], 'platform' => 'instagram', 'title' => 'Researched idea']);
 
-        $this->postJson("/api/v1/social/ideas/{$ideas[0]['id']}/convert", [
+        $this->postJson("/api/v1/social/ideas/{$idea->id}/convert", [
             'social_account_id' => $ig['id'],
         ])->assertCreated()
             ->assertJsonPath('data.platform', 'instagram')
@@ -235,7 +222,8 @@ class SocialGrowthApiTest extends TestCase
                         'snippet' => ['title' => 'LeadSetu YT', 'customUrl' => '@leadsetuyt'],
                         'statistics' => ['subscriberCount' => '16300', 'viewCount' => '351000', 'videoCount' => '48'],
                     ]],
-                ]),
+                ])
+                ->whenEmpty(Http::response(['items' => []])),
         ]);
 
         $this->get('/api/v1/social/oauth/youtube/callback?code=authcode&state='.urlencode($ytQuery['state']))
@@ -249,8 +237,9 @@ class SocialGrowthApiTest extends TestCase
         $this->artisan('social:sync')->assertExitCode(0);
 
         $account->refresh();
-        $this->assertSame(16200, $account->followers_count);
-        $this->assertSame(350000, $account->views_count);
+        // Each sync reads the channel twice (profile, then analytics); the latest reading wins.
+        $this->assertSame(16300, $account->followers_count);
+        $this->assertSame(351000, $account->views_count);
         $this->assertSame(48, $account->posts_count);
 
         // Sync-all endpoint works for authenticated workspace user

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\SocialAccount;
 use App\Models\SocialVideoAnalytic;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -51,7 +52,7 @@ class SocialOAuthSyncService
         }
 
         $scopes = $platform === 'facebook'
-            ? 'pages_show_list,pages_read_engagement,pages_manage_posts,business_management'
+            ? config('services.facebook.scopes')
             : 'instagram_basic,pages_show_list,pages_read_engagement,instagram_manage_insights,instagram_content_publish,instagram_manage_comments,business_management';
 
         return "https://www.facebook.com/{$version}/dialog/oauth?".http_build_query([
@@ -353,6 +354,9 @@ class SocialOAuthSyncService
         ]);
 
         $account->forceFill(array_merge($attributes, [
+            'connection_error' => null,
+            'connection_error_at' => null,
+            'connection_checked_at' => now(),
             'workspace_id' => $workspaceId,
             'user_id' => $userId,
             'platform' => $platform,
@@ -400,20 +404,34 @@ class SocialOAuthSyncService
         }
 
         if ($account->token_expires_at && $account->token_expires_at->isPast()) {
+            $connections = app(SocialConnectionService::class);
             if (! $account->refresh_token) {
-                $account->update(['status' => 'needs_reauth']);
+                $connections->markNeedsReauth($account, 'The YouTube login expired and cannot be renewed.');
                 return null;
             }
 
-            $refreshResp = Http::asForm()->post('https://oauth2.googleapis.com/token', [
-                'client_id' => config('services.youtube.client_id'),
-                'client_secret' => config('services.youtube.client_secret'),
-                'refresh_token' => $account->refresh_token,
-                'grant_type' => 'refresh_token',
-            ]);
+            try {
+                $refreshResp = Http::asForm()->timeout(20)->post('https://oauth2.googleapis.com/token', [
+                    'client_id' => config('services.youtube.client_id'),
+                    'client_secret' => config('services.youtube.client_secret'),
+                    'refresh_token' => $account->refresh_token,
+                    'grant_type' => 'refresh_token',
+                ]);
+            } catch (ConnectionException) {
+                $connections->recordTemporaryFailure($account, 'Could not reach Google to renew the login.');
+                return null;
+            }
 
             if (! $refreshResp->successful()) {
-                $account->update(['status' => 'needs_reauth']);
+                $code = (string) ($refreshResp->json('error') ?: "HTTP {$refreshResp->status()}");
+                $detail = $refreshResp->json('error_description');
+                $reason = 'Google refused to renew the login: '.$code.($detail ? " ({$detail})" : '');
+
+                // Only invalid_grant means the login itself is dead. Anything else can recover without reconnecting.
+                $code === 'invalid_grant'
+                    ? $connections->markNeedsReauth($account, $reason)
+                    : $connections->recordTemporaryFailure($account, $reason);
+
                 return null;
             }
 
@@ -423,6 +441,7 @@ class SocialOAuthSyncService
                 $account->token_expires_at = now()->addSeconds((int) $expiresIn);
             }
             $account->save();
+            $connections->markHealthy($account);
         }
 
         return $accessToken;
@@ -504,6 +523,11 @@ class SocialOAuthSyncService
             ])->save();
 
             $this->syncContentMetricsFromItems($account, $result['recent_items'] ?? []);
+            try {
+                app(SocialPerformanceService::class)->record($account, $result['recent_items'] ?? []);
+            } catch (\Throwable $e) {
+                report($e); // history must never break a sync
+            }
 
             $result['synced_at'] = $now->toIso8601String();
             $result['account'] = $account->fresh();
@@ -564,7 +588,7 @@ class SocialOAuthSyncService
 
         $channelResp = Http::withToken($accessToken)->get('https://www.googleapis.com/youtube/v3/channels', $channelParams);
         if ($channelResp->status() === 401) {
-            $account->update(['status' => 'needs_reauth']);
+            app(SocialConnectionService::class)->markNeedsReauth($account, 'YouTube rejected the login.');
             $base['warning'] = 'YouTube authorization expired. Please reconnect your channel.';
             return $base;
         }
@@ -1182,12 +1206,17 @@ class SocialOAuthSyncService
             'access_token' => $account->access_token,
         ]);
 
-        if ($resp->status() === 401 || $resp->status() === 400) {
-            $account->update(['status' => 'needs_reauth']);
+        if ($resp->failed()) {
+            $reason = $resp->json('error.message') ?: "HTTP {$resp->status()}";
+            SocialConnectionService::isMetaLoginError($resp)
+                ? app(SocialConnectionService::class)->markNeedsReauth($account, $reason)
+                : app(SocialConnectionService::class)->recordTemporaryFailure($account, $reason);
+
             return $account->fresh();
         }
 
         if ($resp->successful()) {
+            app(SocialConnectionService::class)->markHealthy($account);
             $data = $resp->json();
             $followers = (int) ($data['followers_count'] ?? ($data['fan_count'] ?? $account->followers_count));
 
@@ -1443,7 +1472,7 @@ class SocialOAuthSyncService
         ]);
 
         if ($resp->status() === 401) {
-            $account->update(['status' => 'needs_reauth']);
+            app(SocialConnectionService::class)->markNeedsReauth($account, 'YouTube rejected the login.');
             throw new RuntimeException('YouTube authorization expired. Please reconnect your channel.');
         }
 
@@ -1585,11 +1614,12 @@ class SocialOAuthSyncService
         $resp = Http::withToken($accessToken)->get('https://www.googleapis.com/youtube/v3/channels', $params);
 
         if ($resp->status() === 401) {
-            $account->update(['status' => 'needs_reauth']);
+            app(SocialConnectionService::class)->markNeedsReauth($account, 'YouTube rejected the login.');
             return $account->fresh();
         }
 
         if ($resp->successful() && ($item = $resp->json('items.0'))) {
+            app(SocialConnectionService::class)->markHealthy($account);
             $stats = $item['statistics'] ?? [];
             $snippet = $item['snippet'] ?? [];
             $account->fill([
@@ -1620,12 +1650,17 @@ class SocialOAuthSyncService
             'access_token' => $account->access_token,
         ]);
 
-        if ($resp->status() === 401 || $resp->status() === 400) {
-            $account->update(['status' => 'needs_reauth']);
+        if ($resp->failed()) {
+            $reason = $resp->json('error.message') ?: "HTTP {$resp->status()}";
+            SocialConnectionService::isMetaLoginError($resp)
+                ? app(SocialConnectionService::class)->markNeedsReauth($account, $reason)
+                : app(SocialConnectionService::class)->recordTemporaryFailure($account, $reason);
+
             return $account->fresh();
         }
 
         if ($resp->successful()) {
+            app(SocialConnectionService::class)->markHealthy($account);
             $data = $resp->json();
             $followers = (int) ($data['followers_count'] ?? $account->followers_count);
 
