@@ -27,7 +27,7 @@ class McpGrowthToolsService
         'get_weekly_plan_brief', 'list_weekly_plan', 'get_reel_watch_report', 'get_writing_brief',
     ];
 
-    protected const POST_SORTS = ['views_24h', 'views_48h', 'views_7d', 'vs_usual_48h', 'views_gained_24h_to_7d', 'published_at'];
+    protected const POST_SORTS = ['views_24h', 'views_48h', 'views_7d', 'vs_usual_48h', 'views_gained_24h_to_7d', 'reposts', 'saves', 'shares', 'published_at'];
 
     /** A due post still waiting after this long means the server's scheduler is not running. */
     protected const OVERDUE_MINUTES = 10;
@@ -68,7 +68,7 @@ class McpGrowthToolsService
                 'brand_id' => ['type' => 'integer'],
                 'days' => ['type' => 'integer', 'description' => '1-365, default 30'],
             ]),
-            $this->tool('get_post_performance', 'Compare posts fairly by their views at the same age: 24 hours, 48 hours and 7 days after publishing. vs_usual is the multiple of that channel\'s median for the same post type (1.0 = usual; null = fewer than 5 posts to compare). A null view count means not measured yet or not reported, never zero. Use it to see what is growing and what to repeat.', [
+            $this->tool('get_post_performance', 'Compare posts fairly by their views at the same age: 24 hours, 48 hours and 7 days after publishing. vs_usual is the multiple of that channel\'s median for the same post type (1.0 = usual; null = fewer than 5 posts to compare). likes, comments, reposts, saves and shares are from the latest of those readings; reposts and saves are Instagram only. A null number means not measured yet or not reported, never zero. Use it to see what is growing and what to repeat.', [
                 'social_account_id' => ['type' => 'integer', 'description' => 'Default: every channel'],
                 'brand_id' => ['type' => 'integer'],
                 'platform' => $platform,

@@ -1066,6 +1066,7 @@ export default function SocialStudio() {
                                                             <th className="px-3 py-2 text-right">Views</th>
                                                             <th className="px-3 py-2 text-right">Likes</th>
                                                             <th className="px-3 py-2 text-right">Comments</th>
+                                                            {channelAnalytics.recent_items.some((i) => i.reposts != null) && <th className="px-3 py-2 text-right">Reposts</th>}
                                                             <th className="px-3 py-2 text-right">Eng %</th>
                                                         </tr>
                                                     </thead>
@@ -1103,9 +1104,12 @@ export default function SocialStudio() {
                                                                 <td className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">
                                                                     {item.published_at ? new Date(item.published_at).toLocaleDateString() : '—'}
                                                                 </td>
-                                                                <td className="px-3 py-2 text-right font-medium">{item.views.toLocaleString()}</td>
+                                                                <td className="px-3 py-2 text-right font-medium">{item.views?.toLocaleString() ?? '—'}</td>
                                                                 <td className="px-3 py-2 text-right">{item.likes.toLocaleString()}</td>
                                                                 <td className="px-3 py-2 text-right">{item.comments.toLocaleString()}</td>
+                                                                {channelAnalytics.recent_items.some((i) => i.reposts != null) && (
+                                                                    <td className="px-3 py-2 text-right">{item.reposts?.toLocaleString() ?? '—'}</td>
+                                                                )}
                                                                 <td className="px-3 py-2 text-right">{item.engagement_rate}%</td>
                                                             </tr>
                                                         ))}

@@ -42,6 +42,7 @@ class ReelWatchService
                     'url' => $posts[$r->video_id]['url'],
                     'published_at' => $posts[$r->video_id]['published_at']->toIso8601String(),
                     'views' => $posts[$r->video_id]['views'],
+                    'reposts' => $posts[$r->video_id]['reposts'],
                     'skip_rate_3s' => $r->reels_skip_rate,
                     'avg_watch_seconds' => $r->avg_watch_time_ms === null ? null : round($r->avg_watch_time_ms / 1000, 1),
                     'duration_seconds' => $r->duration_seconds,
@@ -106,7 +107,7 @@ class ReelWatchService
     protected function posts(SocialAccount $account): Collection
     {
         $snapshots = SocialPostSnapshot::query()->where('social_account_id', $account->id)->orderBy('milestone_hours')->get()->toBase()
-            ->map(fn ($s) => ['id' => $s->external_id] + $s->only(['title', 'url', 'published_at', 'views']));
+            ->map(fn ($s) => ['id' => $s->external_id] + $s->only(['title', 'url', 'published_at', 'views', 'reposts']));
         $cache = is_array($account->analytics_cache) ? $account->analytics_cache : [];
 
         return $snapshots->concat($cache['recent_items'] ?? [])
@@ -116,6 +117,7 @@ class ReelWatchService
                 'url' => $p['url'] ?? null,
                 'published_at' => Carbon::parse($p['published_at']),
                 'views' => $p['views'] ?? null,
+                'reposts' => $p['reposts'] ?? null,
             ]]);
     }
 

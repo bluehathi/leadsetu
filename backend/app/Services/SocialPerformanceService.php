@@ -75,6 +75,9 @@ class SocialPerformanceService
                     'views' => $views,
                     'likes' => $likes,
                     'comments' => $comments,
+                    'reposts' => $item['reposts'] ?? null,
+                    'saves' => $item['saves'] ?? null,
+                    'shares' => $item['shares'] ?? null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
@@ -149,6 +152,9 @@ class SocialPerformanceService
                     'published_at' => $post->published_at->toIso8601String(),
                     'likes' => $post->likes,
                     'comments' => $post->comments,
+                    'reposts' => $post->reposts,
+                    'saves' => $post->saves,
+                    'shares' => $post->shares,
                 ];
                 foreach (self::LABELS as $hours => $label) {
                     $views = $rows->firstWhere('milestone_hours', $hours)?->views;

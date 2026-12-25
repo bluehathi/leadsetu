@@ -82,6 +82,9 @@ class SocialContent extends Model
         'views_count',
         'likes_count',
         'comments_count',
+        'reposts_count',
+        'saves_count',
+        'shares_count',
     ];
 
     protected $casts = [
@@ -105,6 +108,9 @@ class SocialContent extends Model
         'views_count' => 'integer',
         'likes_count' => 'integer',
         'comments_count' => 'integer',
+        'reposts_count' => 'integer',
+        'saves_count' => 'integer',
+        'shares_count' => 'integer',
     ];
 
     protected static function booted(): void

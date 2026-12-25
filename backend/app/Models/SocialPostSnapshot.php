@@ -17,5 +17,8 @@ class SocialPostSnapshot extends Model
         'views' => 'integer',
         'likes' => 'integer',
         'comments' => 'integer',
+        'reposts' => 'integer',
+        'saves' => 'integer',
+        'shares' => 'integer',
     ];
 }

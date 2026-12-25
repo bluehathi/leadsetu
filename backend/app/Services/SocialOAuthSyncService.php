@@ -567,7 +567,7 @@ class SocialOAuthSyncService
                 if (array_key_exists('views', $item) && $item['views'] !== null) {
                     $updates['views_count'] = (int) $item['views'];
                 }
-                $content->forceFill($updates)->save();
+                $content->forceFill($updates + $this->shareColumns($item))->save();
             });
     }
 
@@ -859,6 +859,53 @@ class SocialOAuthSyncService
         ];
     }
 
+    /**
+     * Reposts, saves and shares for Instagram posts. A count is null when Instagram does not return it,
+     * for example because the owner hides it. A failure here must not stop the main sync.
+     *
+     * @return array<string, array{reposts: ?int, saves: ?int, shares: ?int}> keyed by media ID
+     */
+    protected function instagramShareCounts(SocialAccount $account, array $mediaIds): array
+    {
+        $version = config('services.instagram.graph_version', 'v21.0');
+        $counts = [];
+        foreach (array_chunk(array_values(array_unique(array_filter($mediaIds))), 50) as $ids) {
+            try {
+                $resp = Http::timeout(30)->get("https://graph.facebook.com/{$version}/", [
+                    'ids' => implode(',', $ids),
+                    'fields' => 'reposts_count,saved_count,shares_count',
+                    'access_token' => $account->access_token,
+                ]);
+            } catch (\Illuminate\Http\Client\ConnectionException) {
+                continue;
+            }
+            if ($resp->failed()) {
+                \Illuminate\Support\Facades\Log::warning("Instagram did not return reposts for account #{$account->id}: ".$resp->json('error.message'));
+                continue;
+            }
+            foreach ($ids as $id) {
+                $post = $resp->json()[$id] ?? [];
+                $counts[$id] = [
+                    'reposts' => isset($post['reposts_count']) ? (int) $post['reposts_count'] : null,
+                    'saves' => isset($post['saved_count']) ? (int) $post['saved_count'] : null,
+                    'shares' => isset($post['shares_count']) ? (int) $post['shares_count'] : null,
+                ];
+            }
+        }
+
+        return $counts;
+    }
+
+    /** The same counts as SocialContent columns, leaving out unknown ones so they never erase a known value. */
+    protected function shareColumns(array $item): array
+    {
+        return array_filter([
+            'reposts_count' => $item['reposts'] ?? null,
+            'saves_count' => $item['saves'] ?? null,
+            'shares_count' => $item['shares'] ?? null,
+        ], fn ($v) => $v !== null);
+    }
+
     protected function getInstagramAnalytics(SocialAccount $account, array $base): array
     {
         if (! $account->external_id) {
@@ -887,6 +934,7 @@ class SocialOAuthSyncService
         }
 
         $base['source'] = 'live';
+        $shareCounts = $this->instagramShareCounts($account, array_column($mediaResp->json('data', []), 'id'));
         $items = [];
         foreach ($mediaResp->json('data', []) as $post) {
             $likes = (int) ($post['like_count'] ?? 0);
@@ -914,6 +962,7 @@ class SocialOAuthSyncService
                 'views' => $views,
                 'likes' => $likes,
                 'comments' => $comments,
+                ...($shareCounts[$post['id']] ?? ['reposts' => null, 'saves' => null, 'shares' => null]),
                 'engagement_rate' => round((($likes + $comments) / max(1, ($views ?? 0) ?: $followers)) * 100, 2),
                 'url' => $post['permalink'] ?? null,
             ];
@@ -1042,6 +1091,7 @@ class SocialOAuthSyncService
                 'views' => $views,
                 'likes' => $likes,
                 'comments' => $comments,
+                'shares' => $shares,
                 'engagement_rate' => round((($likes + $comments + $shares) / max(1, $views ?: $followers)) * 100, 2),
                 'url' => $post['permalink_url'] ?? null,
             ];
@@ -1401,6 +1451,7 @@ class SocialOAuthSyncService
                 'reach' => $insights['reach'],
                 'plays' => $insights['views'] ?: $insights['plays'],
                 'saved' => $insights['saved'],
+                'reposts' => $this->instagramShareCounts($account, [$post['id']])[$post['id']]['reposts'] ?? null,
                 'shares' => $insights['shares'],
                 'likes' => $likes,
                 'comments' => $commentsCount,
@@ -1779,6 +1830,7 @@ class SocialOAuthSyncService
         }
 
         $allPosts = array_slice($allPosts, 0, $limit);
+        $shareCounts = $this->instagramShareCounts($account, array_column($allPosts, 'id'));
         $growth = app(SocialGrowthService::class);
         $linked = 0;
         $imported = 0;
@@ -1821,6 +1873,8 @@ class SocialOAuthSyncService
             }
             $views = $insightMap['views'] ?? ($insightMap['plays'] ?? ($insightMap['reach'] ?? 0));
 
+            $shareColumns = $this->shareColumns($shareCounts[$igId] ?? []);
+
             $existingById = \App\Models\SocialContent::where('social_account_id', $account->id)
                 ->where('instagram_media_id', $igId)
                 ->first();
@@ -1832,7 +1886,7 @@ class SocialOAuthSyncService
                     'views_count' => $views,
                     'likes_count' => $likes,
                     'comments_count' => $comments,
-                ])->save();
+                ] + $shareColumns)->save();
                 $updated++;
                 $syncedItems[] = $existingById;
                 continue;
@@ -1859,7 +1913,7 @@ class SocialOAuthSyncService
                     'likes_count' => $likes,
                     'comments_count' => $comments,
                     'publish_error' => null,
-                ])->save();
+                ] + $shareColumns)->save();
                 $linked++;
                 $syncedItems[] = $unlinkedMatch;
                 continue;
@@ -1881,7 +1935,7 @@ class SocialOAuthSyncService
                 'views_count' => $views,
                 'likes_count' => $likes,
                 'comments_count' => $comments,
-            ];
+            ] + $shareColumns;
             $scored = $growth->scoreContent($data);
             $created = new \App\Models\SocialContent(array_merge($data, $scored));
             $created->workspace_id = $account->workspace_id;

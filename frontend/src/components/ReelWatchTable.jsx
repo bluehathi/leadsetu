@@ -56,6 +56,7 @@ export default function ReelWatchTable({ accountId }) {
                             <tr>
                                 <th className="px-3 py-2">Reel</th>
                                 <th className="px-3 py-2 text-right">Views</th>
+                                <th className="px-3 py-2 text-right">Reposts</th>
                                 <th className="px-3 py-2 text-right">Skipped in 3s</th>
                                 <th className="px-3 py-2 text-right">Avg watched</th>
                                 <th className="px-3 py-2 text-right">% watched</th>
@@ -80,6 +81,7 @@ export default function ReelWatchTable({ accountId }) {
                                             </span>
                                         </td>
                                         <td className="px-3 py-2 text-right">{reel.views == null ? '—' : reel.views.toLocaleString()}</td>
+                                        <td className="px-3 py-2 text-right">{reel.reposts == null ? '—' : reel.reposts.toLocaleString()}</td>
                                         <td className="px-3 py-2 text-right">{show(reel.skip_rate_3s, '%')}</td>
                                         <td className="whitespace-nowrap px-3 py-2 text-right">
                                             {show(reel.avg_watch_seconds, 's')}

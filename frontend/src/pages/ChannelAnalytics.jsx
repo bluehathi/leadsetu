@@ -53,8 +53,9 @@ export default function ChannelAnalytics() {
         });
 
         const sorted = [...list];
-        if (sortBy === 'views') sorted.sort((a, b) => b.views - a.views);
+        if (sortBy === 'views') sorted.sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
         else if (sortBy === 'likes') sorted.sort((a, b) => b.likes - a.likes);
+        else if (sortBy === 'reposts') sorted.sort((a, b) => (b.reposts ?? -1) - (a.reposts ?? -1));
         else if (sortBy === 'engagement') sorted.sort((a, b) => b.engagement_rate - a.engagement_rate);
         else sorted.sort((a, b) => new Date(b.published_at || 0) - new Date(a.published_at || 0));
 
@@ -79,6 +80,12 @@ export default function ChannelAnalytics() {
     }
 
     const { account, summary, studio, source, synced_at: syncedAt, channel_meta: meta, top_items: topItems, deep_analytics: deepAnalytics, warning } = data;
+    const isInstagram = account.platform === 'instagram';
+    const shareColumns = isInstagram
+        ? [['reposts', 'Reposts'], ['saves', 'Saves'], ['shares', 'Shares']]
+        : account.platform === 'facebook'
+        ? [['shares', 'Shares']]
+        : [];
 
     const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
     const currentPage = Math.min(page, totalPages);
@@ -221,7 +228,7 @@ export default function ChannelAnalytics() {
                                     {item.title}
                                 </div>
                                 <div className="mt-1 text-xs text-gray-500">
-                                    {item.views.toLocaleString()} views · {item.engagement_rate}% eng
+                                    {item.views?.toLocaleString() ?? '—'} views · {item.engagement_rate}% eng
                                 </div>
                             </Link>
                         ))}
@@ -229,7 +236,7 @@ export default function ChannelAnalytics() {
                 </div>
             )}
 
-            {account.platform === 'instagram' && <ReelWatchTable accountId={id} />}
+            {isInstagram && <ReelWatchTable accountId={id} />}
 
             {recentItems.length > 0 && (
                 <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
@@ -271,6 +278,7 @@ export default function ChannelAnalytics() {
                                 <option value="newest">Newest First</option>
                                 <option value="views">Most Viewed</option>
                                 <option value="likes">Most Liked</option>
+                                {isInstagram && <option value="reposts">Most Reposted</option>}
                                 <option value="engagement">Highest Engagement</option>
                             </select>
                         </div>
@@ -286,6 +294,9 @@ export default function ChannelAnalytics() {
                                     <th className="px-3 py-2 text-right">Views</th>
                                     <th className="px-3 py-2 text-right">Likes</th>
                                     <th className="px-3 py-2 text-right">Comments</th>
+                                    {shareColumns.map(([key, label]) => (
+                                        <th key={key} className="px-3 py-2 text-right">{label}</th>
+                                    ))}
                                     <th className="px-3 py-2 text-right">Eng %</th>
                                 </tr>
                             </thead>
@@ -334,9 +345,12 @@ export default function ChannelAnalytics() {
                                         <td className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">
                                             {item.published_at ? new Date(item.published_at).toLocaleDateString() : '—'}
                                         </td>
-                                        <td className="px-3 py-2 text-right font-medium">{item.views.toLocaleString()}</td>
+                                        <td className="px-3 py-2 text-right font-medium">{item.views?.toLocaleString() ?? '—'}</td>
                                         <td className="px-3 py-2 text-right">{item.likes.toLocaleString()}</td>
                                         <td className="px-3 py-2 text-right">{item.comments.toLocaleString()}</td>
+                                        {shareColumns.map(([key]) => (
+                                            <td key={key} className="px-3 py-2 text-right">{item[key]?.toLocaleString() ?? '—'}</td>
+                                        ))}
                                         <td className="px-3 py-2 text-right">{item.engagement_rate}%</td>
                                     </tr>
                                 ))}
