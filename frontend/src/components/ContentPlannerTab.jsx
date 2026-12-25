@@ -691,7 +691,7 @@ export default function ContentPlannerTab({
                     </button>
                 </>
             )}
-            <Link to={`/social/contents/${item.id}`} onClick={() => setViewingId(null)} className="btn btn-sm btn-ghost"><Icon name="external" />Full page</Link>
+            <Link to={`/social/contents/${item.id}`} className="btn btn-sm btn-ghost"><Icon name="doc" />Full page</Link>
             {canManage && <IconButton icon="trash" danger label="Delete" className="ml-auto" onClick={() => deleteMut.mutate(item.id)} />}
         </div>
     );

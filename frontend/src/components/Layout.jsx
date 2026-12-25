@@ -42,7 +42,7 @@ export default function Layout() {
     const { me, can } = useMe();
     const navigate = useNavigate();
     // Growth Studio brings its own side panel, so the main menu shrinks to icons there.
-    const inStudio = useLocation().pathname.replace(/\/$/, '') === '/social';
+    const inStudio = /^\/social(\/|$)/.test(useLocation().pathname);
     const qc = useQueryClient();
     const [menuOpen, setMenuOpen] = useState(false);
 

@@ -2,14 +2,19 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StoryDrawer from './StoryDrawer';
 import { useMe } from '../hooks/useMe';
-import Icon, { PlatformIcon } from './icons';
-import { EmptyState, PRODUCTION_STAGE_META, StageBadge } from './studio';
+import Icon, { PLATFORM_LABELS, PlatformIcon } from './icons';
+import { EmptyState, FilterPill, IconButton, PRODUCTION_STAGE_META, StageBadge } from './studio';
 
 const PRODUCTION_STAGES = Object.entries(PRODUCTION_STAGE_META).map(([id, meta]) => ({ id, label: meta.label }));
 
 const fmtMetric = (val) => (val === null || val === undefined ? 'n/a' : Number(val).toLocaleString());
 
-const stageMeta = (stage) => PRODUCTION_STAGES.find((s) => s.id === stage) || PRODUCTION_STAGES[0];
+const PLATFORMS = ['instagram', 'facebook', 'youtube'];
+const PAGE_SIZE = 25;
+const NOT_POSTED = 'Not posted';
+
+// Stages that still need work, as opposed to published, on hold or dropped.
+const ACTIVE_STAGES = ['script', 'voiceover', 'video', 'thumbnail', 'ready'];
 
 export default function StoriesTab({
     stories = [],
@@ -24,7 +29,8 @@ export default function StoriesTab({
     const { data: me } = useMe();
     const workspaceTz = me?.workspace?.timezone || 'Asia/Kolkata';
 
-    const [stageFilter, setStageFilter] = useState('all');
+    const [stageFilter, setStageFilter] = useState(null);
+    const [page, setPage] = useState(1);
     const [seriesFilter, setSeriesFilter] = useState('');
     const [labelFilter, setLabelFilter] = useState('');
     const [missingPlatformFilter, setMissingPlatformFilter] = useState('');
@@ -43,22 +49,27 @@ export default function StoriesTab({
     );
 
     const stageCounts = useMemo(() => {
-        const counts = { all: 0 };
+        const counts = { all: 0, active: 0 };
         PRODUCTION_STAGES.forEach((s) => { counts[s.id] = 0; });
         stories.forEach((s) => {
             if (brandFilter && String(s.social_brand_id) !== String(brandFilter)) return;
             counts.all += 1;
             const st = s.production_stage || 'script';
             if (counts[st] !== undefined) counts[st] += 1;
+            if (ACTIVE_STAGES.includes(st)) counts.active += 1;
         });
         return counts;
     }, [stories, brandFilter]);
+
+    // Until a stage is picked, open on the work in progress, or on everything if there is none.
+    const stage = stageFilter ?? (stageCounts.active > 0 || stageCounts.all === 0 ? 'active' : 'all');
 
     const filteredStories = useMemo(() => {
         const q = search.trim().toLowerCase();
         const list = stories.filter((s) => {
             if (brandFilter && String(s.social_brand_id) !== String(brandFilter)) return false;
-            if (stageFilter !== 'all' && (s.production_stage || 'script') !== stageFilter) return false;
+            const st = s.production_stage || 'script';
+            if (stage === 'active' ? !ACTIVE_STAGES.includes(st) : stage !== 'all' && st !== stage) return false;
             if (seriesFilter && s.series !== seriesFilter) return false;
             if (labelFilter && !(s.labels || []).includes(labelFilter)) return false;
             if (missingPlatformFilter) {
@@ -79,7 +90,7 @@ export default function StoriesTab({
             return [...list].sort((a, b) => (b.total_views ?? -1) - (a.total_views ?? -1));
         }
         return list;
-    }, [stories, brandFilter, stageFilter, seriesFilter, labelFilter, missingPlatformFilter, sortBy, search]);
+    }, [stories, brandFilter, stage, seriesFilter, labelFilter, missingPlatformFilter, sortBy, search]);
 
     const formatPlatformChip = (story, platform) => {
         const st = story.platform_statuses?.[platform];
@@ -96,10 +107,24 @@ export default function StoriesTab({
             return { text: 'Scheduled', cls: 'font-medium text-indigo-700' };
         }
         if (st === 'draft') return { text: 'Draft', cls: 'text-gray-700' };
-        return { text: 'Not posted', cls: 'text-gray-500' };
+        return { text: NOT_POSTED, cls: 'text-gray-500' };
     };
 
-    const visibleStages = stageFilter === 'all' ? PRODUCTION_STAGES : PRODUCTION_STAGES.filter((s) => s.id === stageFilter);
+    const hasFilters = Boolean(search.trim() || seriesFilter || labelFilter || missingPlatformFilter);
+    const pageCount = Math.max(1, Math.ceil(filteredStories.length / PAGE_SIZE));
+    const currentPage = Math.min(page, pageCount);
+    const pageStories = filteredStories.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+    const showBrand = !brandFilter && brands.length > 1;
+
+    // Every filter change starts again from the first page.
+    const change = (setter) => (value) => {
+        setter(value);
+        setPage(1);
+    };
+    const openStory = (id) => {
+        setActiveStoryId(id);
+        setDrawerOpen(true);
+    };
 
     return (
         <div className="space-y-4">
@@ -109,20 +134,14 @@ export default function StoriesTab({
                     <input
                         type="search"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => change(setSearch)(e.target.value)}
                         aria-label="Search stories"
-                        placeholder="Search stories, series, labels…"
+                        placeholder="Search stories…"
                         className="control w-full pl-9"
                     />
                 </div>
-                <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} aria-label="Stage" className="control">
-                    <option value="all">All stages ({stageCounts.all})</option>
-                    {PRODUCTION_STAGES.map((ps) => (
-                        <option key={ps.id} value={ps.id}>{ps.label} ({stageCounts[ps.id] ?? 0})</option>
-                    ))}
-                </select>
                 {seriesOptions.length > 0 && (
-                    <select value={seriesFilter} onChange={(e) => setSeriesFilter(e.target.value)} aria-label="Series" className="control max-w-36">
+                    <select value={seriesFilter} onChange={(e) => change(setSeriesFilter)(e.target.value)} aria-label="Series" className="control max-w-44">
                         <option value="">All series</option>
                         {seriesOptions.map((s) => (
                             <option key={s} value={s}>{s}</option>
@@ -130,115 +149,143 @@ export default function StoriesTab({
                     </select>
                 )}
                 {labelOptions.length > 0 && (
-                    <select value={labelFilter} onChange={(e) => setLabelFilter(e.target.value)} aria-label="Label" className="control max-w-36">
+                    <select value={labelFilter} onChange={(e) => change(setLabelFilter)(e.target.value)} aria-label="Label" className="control max-w-36">
                         <option value="">All labels</option>
                         {labelOptions.map((l) => (
                             <option key={l} value={l}>#{l}</option>
                         ))}
                     </select>
                 )}
-                <select value={missingPlatformFilter} onChange={(e) => setMissingPlatformFilter(e.target.value)} aria-label="Published but missing on" className="control">
+                <select
+                    value={missingPlatformFilter}
+                    onChange={(e) => {
+                        change(setMissingPlatformFilter)(e.target.value);
+                        // This filter only ever matches published stories.
+                        if (e.target.value) setStageFilter('published');
+                    }}
+                    aria-label="Published but missing on"
+                    className="control"
+                >
                     <option value="">Published, missing on…</option>
                     <option value="instagram">Missing on Instagram</option>
                     <option value="facebook">Missing on Facebook</option>
                     <option value="youtube">Missing on YouTube</option>
                 </select>
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort" className="control">
+                <select value={sortBy} onChange={(e) => change(setSortBy)(e.target.value)} aria-label="Sort" className="control">
                     <option value="newest">Newest first</option>
                     <option value="total_views">Most views</option>
                 </select>
                 {canManage && (
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setActiveStoryId(null);
-                            setDrawerOpen(true);
-                        }}
-                        className="btn btn-primary ml-auto"
-                    >
+                    <button type="button" onClick={() => openStory(null)} className="btn btn-primary ml-auto">
                         <Icon name="plus" />New story
                     </button>
                 )}
             </div>
 
+            <div role="group" aria-label="Stage" className="flex gap-1 overflow-x-auto pb-1 lg:flex-wrap lg:pb-0">
+                <FilterPill active={stage === 'active'} onClick={() => change(setStageFilter)('active')} count={stageCounts.active}>In progress</FilterPill>
+                <FilterPill active={stage === 'all'} onClick={() => change(setStageFilter)('all')} count={stageCounts.all}>All</FilterPill>
+                {PRODUCTION_STAGES.map((ps) => (
+                    <FilterPill key={ps.id} active={stage === ps.id} onClick={() => change(setStageFilter)(ps.id)} count={stageCounts[ps.id]} dot={PRODUCTION_STAGE_META[ps.id].dot}>
+                        {ps.label}
+                    </FilterPill>
+                ))}
+            </div>
+
             {filteredStories.length === 0 ? (
-                <EmptyState icon="film" title={stories.length === 0 ? 'No stories yet' : 'No stories match these filters'}>
+                <EmptyState icon="film" title={stories.length === 0 ? 'No stories yet' : 'No stories match in this stage'}>
                     {stories.length === 0 && 'Create a story to manage one video across Instagram, Facebook, and YouTube.'}
+                    {stories.length > 0 && stage !== 'all' && (
+                        <button type="button" onClick={() => change(setStageFilter)('all')} className="link">
+                            {hasFilters ? 'Search all stages' : 'Show all stages'}
+                        </button>
+                    )}
                 </EmptyState>
             ) : (
-                <div className="-mx-4 overflow-x-auto px-4 pb-3 lg:-mx-7 lg:px-7">
-                    <div className="flex items-start gap-3">
-                        {visibleStages.map((stage) => {
-                            const column = filteredStories.filter((s) => stageMeta(s.production_stage || 'script').id === stage.id);
-                            // Empty stages stay visible as a narrow column so the pipeline order is always clear.
-                            if (column.length === 0) {
+                <div className="card overflow-hidden">
+                    <table className="w-full table-fixed text-left text-sm">
+                        <thead className="hidden border-b border-gray-200 text-xs text-gray-500 lg:table-header-group">
+                            <tr>
+                                <th className="px-4 py-2.5 font-medium">Story</th>
+                                <th className="w-28 px-2 py-2.5 font-medium">Stage</th>
+                                {PLATFORMS.map((plat) => (
+                                    <th key={plat} className="w-[6.5rem] px-2 py-2.5 font-medium">{PLATFORM_LABELS[plat]}</th>
+                                ))}
+                                <th className="w-20 px-2 py-2.5 text-right font-medium">Views</th>
+                                <th className="w-[4.5rem] px-2 py-2.5 text-right font-medium">Likes</th>
+                                <th className="w-12 py-2.5"><span className="sr-only">Drive folder</span></th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-200">
+                            {pageStories.map((story) => {
+                                const chips = PLATFORMS.map((plat) => ({ plat, ...formatPlatformChip(story, plat) }));
+                                const meta = [showBrand && story.brand?.name, story.series, ...(story.labels || []).map((l) => `#${l}`)].filter(Boolean).join(' · ');
                                 return (
-                                    <div key={stage.id} className="w-28 shrink-0 rounded-xl border border-dashed border-gray-300 px-3 py-2.5">
-                                        <StageBadge stage={stage.id} />
-                                        <p className="mt-1 text-xs text-gray-500">Empty</p>
-                                    </div>
-                                );
-                            }
-                            return (
-                                <section key={stage.id} aria-label={stage.label} className={`shrink-0 rounded-xl bg-gray-200/60 p-2 ${visibleStages.length === 1 ? 'w-full' : 'w-72'}`}>
-                                    <header className="flex items-center justify-between px-1.5 pb-2 pt-0.5">
-                                        <StageBadge stage={stage.id} />
-                                        <span className="text-xs tabular-nums text-gray-600">{column.length}</span>
-                                    </header>
-                                    <div className={visibleStages.length === 1 ? 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-2'}>
-                                        {column.map((story) => (
-                                            <div key={story.id} className="relative rounded-lg border border-gray-200 bg-white p-3 transition hover:border-gray-400">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setActiveStoryId(story.id);
-                                                        setDrawerOpen(true);
-                                                    }}
-                                                    className="block w-full text-left text-sm font-medium leading-snug text-gray-900 after:absolute after:inset-0 after:rounded-lg"
-                                                >
-                                                    {story.title}
-                                                </button>
-                                                <p className="mt-1 text-xs text-gray-500">
-                                                    {[story.brand?.name, story.series].filter(Boolean).join(' · ')} <span className="tabular-nums">S#{story.id}</span>
-                                                </p>
-                                                {story.notes && <p className="mt-1.5 line-clamp-2 text-xs text-gray-600">{story.notes}</p>}
-                                                {(story.labels || []).length > 0 && (
-                                                    <p className="mt-1.5 text-xs text-gray-500">{story.labels.map((l) => `#${l}`).join(' ')}</p>
-                                                )}
-                                                <ul className="mt-2.5 space-y-1 border-t border-gray-200 pt-2.5">
-                                                    {['instagram', 'facebook', 'youtube'].map((plat) => {
-                                                        const chip = formatPlatformChip(story, plat);
-                                                        return (
-                                                            <li key={plat} className="flex items-center gap-2 text-xs">
-                                                                <PlatformIcon platform={plat} className="h-3.5 w-3.5" />
-                                                                <span className={chip.cls}>{chip.text}</span>
-                                                            </li>
-                                                        );
-                                                    })}
-                                                </ul>
-                                                {(story.platforms_live?.length > 0 || story.total_views !== null || story.total_likes !== null) && (
-                                                    <p className="mt-2.5 flex gap-4 text-xs text-gray-500">
-                                                        <span>Views <strong className="font-semibold tabular-nums text-gray-900">{fmtMetric(story.total_views)}</strong></span>
-                                                        <span>Likes <strong className="font-semibold tabular-nums text-gray-900">{fmtMetric(story.total_likes)}</strong></span>
-                                                    </p>
-                                                )}
-                                                {story.drive_folder_id && (
-                                                    <a
-                                                        href={`https://drive.google.com/drive/folders/${story.drive_folder_id}`}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="link relative z-[1] mt-2 inline-flex items-center gap-1 text-xs"
-                                                    >
-                                                        <Icon name="folder" className="h-3.5 w-3.5" />Open Drive folder
-                                                    </a>
-                                                )}
+                                    <tr key={story.id} className="relative transition hover:bg-gray-50">
+                                        <td className="px-4 py-2.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => openStory(story.id)}
+                                                title={story.title}
+                                                className="block w-full truncate text-left font-medium text-gray-900 after:absolute after:inset-0"
+                                            >
+                                                {story.title}
+                                            </button>
+                                            <p className="truncate text-xs text-gray-500" title={story.notes || undefined}>
+                                                <span className="tabular-nums">S#{story.id}</span>
+                                                {meta && ` · ${meta}`}
+                                                {story.notes && ` · ${story.notes}`}
+                                            </p>
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs lg:hidden">
+                                                <StageBadge stage={story.production_stage || 'script'} />
+                                                {chips.filter((c) => c.text !== NOT_POSTED).map((c) => (
+                                                    <span key={c.plat} className={`inline-flex items-center gap-1 ${c.cls}`}>
+                                                        <PlatformIcon platform={c.plat} className="h-3.5 w-3.5" />{c.text}
+                                                    </span>
+                                                ))}
+                                                {story.total_views > 0 && <span className="text-gray-500">{fmtMetric(story.total_views)} views</span>}
+                                                {story.total_likes > 0 && <span className="text-gray-500">{fmtMetric(story.total_likes)} likes</span>}
                                             </div>
+                                        </td>
+                                        <td className="hidden px-2 py-2.5 lg:table-cell"><StageBadge stage={story.production_stage || 'script'} /></td>
+                                        {chips.map((c) => (
+                                            <td key={c.plat} className={`hidden px-2 py-2.5 text-xs lg:table-cell ${c.cls}`}>
+                                                {c.text === NOT_POSTED ? <span title={NOT_POSTED}><span aria-hidden="true">–</span><span className="sr-only">{NOT_POSTED}</span></span> : c.text}
+                                            </td>
                                         ))}
-                                    </div>
-                                </section>
-                            );
-                        })}
-                    </div>
+                                        <td className="hidden px-2 py-2.5 text-right tabular-nums lg:table-cell">{fmtMetric(story.total_views)}</td>
+                                        <td className="hidden px-2 py-2.5 text-right tabular-nums lg:table-cell">{fmtMetric(story.total_likes)}</td>
+                                        <td className="w-12 pr-2 text-right">
+                                            {story.drive_folder_id && (
+                                                <a
+                                                    href={`https://drive.google.com/drive/folders/${story.drive_folder_id}`}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    title="Open Drive folder"
+                                                    aria-label={`Open Drive folder for ${story.title}`}
+                                                    className="btn btn-icon btn-ghost relative z-[1]"
+                                                >
+                                                    <Icon name="folder" />
+                                                </a>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                    {pageCount > 1 && (
+                        <div className="flex items-center justify-between gap-3 border-t border-gray-200 px-4 py-2 text-xs text-gray-600">
+                            <span className="tabular-nums">
+                                {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredStories.length)} of {filteredStories.length}
+                            </span>
+                            <span className="flex items-center gap-1">
+                                <IconButton icon="chevronLeft" label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} />
+                                <span className="tabular-nums">Page {currentPage} of {pageCount}</span>
+                                <IconButton icon="chevronRight" label="Next page" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)} />
+                            </span>
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -252,14 +299,8 @@ export default function StoriesTab({
                     workspaceTz={workspaceTz}
                     onClose={() => setDrawerOpen(false)}
                     onSaved={() => onSaved?.()}
-                    onViewPost={(postId) => {
-                        setDrawerOpen(false);
-                        navigate(`/social/contents/${postId}`);
-                    }}
-                    onEditPost={(postId) => {
-                        setDrawerOpen(false);
-                        navigate(`/social/contents/${postId}`);
-                    }}
+                    onViewPost={(postId) => navigate(`/social/contents/${postId}`)}
+                    onEditPost={(postId) => navigate(`/social/contents/${postId}`)}
                 />
             )}
         </div>
