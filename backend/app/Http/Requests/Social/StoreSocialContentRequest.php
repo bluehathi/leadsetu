@@ -46,6 +46,8 @@ class StoreSocialContentRequest extends FormRequest
             'drive_file_url' => ['nullable', 'url', 'max:500'],
             'drive_mime_type' => ['nullable', 'string', 'max:100'],
             'drive_thumbnail_file_id' => ['nullable', 'string', 'max:255'],
+            'drive_media_ids' => ['sometimes', 'array', 'max:'.SocialContent::MAX_SLIDES],
+            'drive_media_ids.*' => ['string', 'max:255'],
             'target_keyword' => ['nullable', 'string', 'max:120'],
             'status' => ['nullable', Rule::in(SocialContent::STATUSES)],
             'scheduled_at' => ['nullable', 'date'],

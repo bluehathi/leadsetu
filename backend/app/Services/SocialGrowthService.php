@@ -346,7 +346,10 @@ class SocialGrowthService
             'drive_file_name' => $source->drive_file_name,
             'drive_file_url' => $source->drive_file_url,
             'drive_mime_type' => $source->drive_mime_type,
-            'drive_thumbnail_file_id' => $source->drive_thumbnail_file_id,
+            // Other platforms cannot take the slides, so they get the first image instead.
+            'drive_thumbnail_file_id' => $source->drive_thumbnail_file_id ?? ($target->platform === 'instagram' ? null
+                : (collect($source->drive_media)->first(fn ($s) => str_starts_with($s['mime_type'], 'image/'))['id'] ?? null)),
+            'drive_media' => $target->platform === 'instagram' ? $source->drive_media : null,
             'target_keyword' => $source->target_keyword,
             'status' => $source->status === 'published' ? 'draft' : $source->status,
             'scheduled_at' => $source->scheduled_at,

@@ -17,13 +17,14 @@ use InvalidArgumentException;
 class McpGrowthToolsService
 {
     public const WRITE_TOOLS = [
-        'save_ideas', 'update_idea', 'convert_idea_to_draft', 'save_keywords', 'delete_keyword', 'resolve_publish_review',
+        'save_reel_retention_curve',
+        'save_ideas', 'update_idea', 'delete_ideas', 'convert_idea_to_draft', 'save_keywords', 'delete_keyword', 'resolve_publish_review',
         'propose_weekly_plan', 'approve_weekly_plan', 'reject_weekly_plan',
     ];
 
     public const READ_TOOLS = [
         'get_attention_items', 'list_ideas', 'list_keywords', 'get_channel_growth', 'get_post_performance',
-        'get_weekly_plan_brief', 'list_weekly_plan',
+        'get_weekly_plan_brief', 'list_weekly_plan', 'get_reel_watch_report',
     ];
 
     protected const POST_SORTS = ['views_24h', 'views_48h', 'views_7d', 'vs_usual_48h', 'views_gained_24h_to_7d', 'published_at'];
@@ -37,6 +38,8 @@ class McpGrowthToolsService
         protected ActivityLogService $audit,
         protected SocialPerformanceService $performance,
         protected WeeklyPlanService $weeklyPlan,
+        protected ReelWatchService $reelWatch,
+        protected VideoRetentionService $retention,
         protected NotificationService $notifications,
     ) {
     }
@@ -73,6 +76,23 @@ class McpGrowthToolsService
                 'sort' => ['type' => 'string', 'enum' => self::POST_SORTS, 'description' => 'Highest first, default views_48h'],
                 'limit' => $limit,
             ]),
+            $this->tool('get_reel_watch_report', 'Compare how well an Instagram channel\'s Reels hold viewers: share who skipped in the first 3 seconds, average seconds watched, and percent of the Reel watched, next to the channel\'s usual. finding: weak_opening = more people skip than usual, so fix the first 3 seconds; loses_viewers_later = the opening works but viewers leave early; null = fewer than 5 Reels to compare. Null numbers mean unknown, never zero. Reels appear about 48 hours after publishing.', [
+                'social_account_id' => ['type' => 'integer', 'description' => 'An Instagram channel'],
+                'days' => ['type' => 'integer', 'description' => 'Reels published in the last 1-365 days, default 30'],
+            ], ['social_account_id']),
+            $this->tool('save_reel_retention_curve', 'Store an Instagram Reel\'s retention graph read from a screenshot the user shared (Instagram has no API for it). Read 10-30 points off the graph, including the start, the end and every sharp drop. Only save values visible in the screenshot, never estimates without one. First match the Reel with get_reel_watch_report and confirm it with the user if unsure. Replaces any earlier graph for that Reel.', [
+                'social_account_id' => ['type' => 'integer'],
+                'video_id' => ['type' => 'string', 'description' => 'Instagram media ID from get_reel_watch_report'],
+                'points' => ['type' => 'array', 'minItems' => 5, 'maxItems' => 200, 'items' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'second' => ['type' => 'number'],
+                        'percent' => ['type' => 'number', 'description' => 'Share still watching, 0-300. Replays can push it above 100.'],
+                    ],
+                    'required' => ['second', 'percent'],
+                ]],
+                'duration_seconds' => ['type' => 'integer', 'description' => 'Reel length. Needed only if the report shows null.'],
+            ], ['social_account_id', 'video_id', 'points']),
             $this->tool('get_weekly_plan_brief', 'Start here to plan the coming week. For each channel: strategy, results, best and weakest posts, proven posting hours, what is already planned, open slots, drafts and ideas. Without a filter it covers the channels that have their own strategy. Then call propose_weekly_plan.', [
                 'social_account_ids' => ['type' => 'array', 'items' => ['type' => 'integer']],
                 'brand_id' => ['type' => 'integer'],
@@ -119,6 +139,9 @@ class McpGrowthToolsService
                 'target_keyword' => ['type' => 'string'],
                 'rationale' => ['type' => 'string'],
             ], ['idea_id']),
+            $this->tool('delete_ideas', 'Permanently delete saved ideas. Only delete ideas the user asked to remove; use update_idea with status dismissed to hide one instead.', [
+                'idea_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 1, 'maxItems' => 100],
+            ], ['idea_ids']),
             $this->tool('convert_idea_to_draft', 'Turn an idea into a Content Planner draft. Then complete it with update_content_plan.', [
                 'idea_id' => ['type' => 'integer'],
                 'social_account_id' => ['type' => 'integer', 'description' => 'Target channel (default: the channel the idea was saved for)'],
@@ -166,7 +189,7 @@ class McpGrowthToolsService
                             'idea_id' => ['type' => 'integer', 'description' => 'A saved idea'],
                             'title' => ['type' => 'string', 'description' => 'A new post'],
                             'social_account_id' => ['type' => 'integer', 'description' => 'Required for a new post'],
-                            'content_type' => ['type' => 'string', 'enum' => ['video', 'short', 'reel', 'post']],
+                            'content_type' => ['type' => 'string', 'enum' => SocialContent::TYPES, 'description' => 'carousel is Instagram only'],
                             'hook' => ['type' => 'string'],
                             'description' => ['type' => 'string'],
                             'target_keyword' => ['type' => 'string'],
@@ -197,6 +220,7 @@ class McpGrowthToolsService
             'list_keywords' => $this->listKeywords($args, $limit),
             'save_ideas' => $this->saveIdeas($args),
             'update_idea' => $this->updateIdea($args),
+            'delete_ideas' => $this->deleteIdeas($args),
             'convert_idea_to_draft' => $this->convertIdea($args),
             'save_keywords' => $this->saveKeywords($args),
             'delete_keyword' => $this->deleteKeyword($args),
@@ -204,6 +228,8 @@ class McpGrowthToolsService
             'get_channel_growth' => $this->channelGrowth($args),
             'get_post_performance' => $this->postPerformance($args, $limit),
             'get_weekly_plan_brief' => $this->weeklyBrief($args),
+            'get_reel_watch_report' => $this->reelReport($args),
+            'save_reel_retention_curve' => $this->saveReelCurve($args),
             'list_weekly_plan' => $this->weeklyPlan->list(
                 $this->validate($args, ['status' => ['sometimes', Rule::in(['pending', 'approved', 'rejected'])]])['status'] ?? 'pending',
                 $limit,
@@ -252,6 +278,34 @@ class McpGrowthToolsService
         ];
     }
 
+    protected function reelReport(array $args): array
+    {
+        $args = $this->validate($args, ['social_account_id' => ['required', 'integer'], 'days' => ['sometimes', 'integer', 'between:1,365']]);
+        $account = SocialAccount::findOrFail($args['social_account_id']);
+        if ($account->platform !== 'instagram') {
+            throw new InvalidArgumentException('This report is for Instagram channels. Use get_video_retention for YouTube.');
+        }
+
+        return $this->reelWatch->report($account, $args['days'] ?? 30);
+    }
+
+    protected function saveReelCurve(array $args): array
+    {
+        $args = $this->validate($args, [
+            'social_account_id' => ['required', 'integer'],
+            'video_id' => ['required', 'string', 'max:120'],
+            'points' => ['required', 'array', 'list', 'between:5,200'],
+            'points.*.second' => ['required', 'numeric', 'min:0'],
+            'points.*.percent' => ['required', 'numeric', 'between:0,300'],
+            'duration_seconds' => ['sometimes', 'integer', 'between:1,7200'],
+        ]);
+        $account = SocialAccount::findOrFail($args['social_account_id']);
+        $this->reelWatch->saveCurve($account, $args['video_id'], $args['points'], $args['duration_seconds'] ?? null);
+        $this->audit->log('reel_retention_curve_saved', $account, "MCP saved a retention graph for Reel {$args['video_id']}");
+
+        return $this->retention->getVideoRetention($account, $args['video_id']);
+    }
+
     protected function weeklyBrief(array $args): array
     {
         $args = $this->validate($args, [
@@ -285,8 +339,7 @@ class McpGrowthToolsService
             'items.*.idea_id' => ['nullable', 'integer'],
             'items.*.title' => ['nullable', 'string', 'max:255'],
             'items.*.social_account_id' => ['nullable', 'integer'],
-            // Carousels are left out because publishing them is not supported yet.
-            'items.*.content_type' => ['nullable', Rule::in(['video', 'short', 'reel', 'post'])],
+            'items.*.content_type' => ['nullable', Rule::in(SocialContent::TYPES)],
             'items.*.hook' => ['nullable', 'string', 'max:1000'],
             'items.*.description' => ['nullable', 'string', 'max:5000'],
             'items.*.target_keyword' => ['nullable', 'string', 'max:120'],
@@ -347,7 +400,7 @@ class McpGrowthToolsService
                     $c->publish_state === 'needs_review' => ['may_already_be_live', $c->publish_last_error, 'Ask the user to check the channel, then call resolve_publish_review.'],
                     $c->publish_state === 'retrying' => ['retrying', $c->publish_last_error, 'LeadSetu retries automatically. No action needed.'],
                     $c->publish_error !== null => ['publish_failed', $c->publish_error, 'Fix the cause, then call publish_content_now or set a new scheduled_at.'],
-                    $c->status === 'draft' => ['draft_due_soon', $this->weeklyPlan->hasMedia($c) ? 'Dated within 2 days but still a draft.' : 'Dated within 2 days but has no video attached.', 'Attach the Drive video if missing, then set status to scheduled with update_content_plan. It will not publish as a draft.'],
+                    $c->status === 'draft' => ['draft_due_soon', $this->weeklyPlan->hasMedia($c) ? 'Dated within 2 days but still a draft.' : 'Dated within 2 days but has no media attached.', 'Attach the Drive media if missing, then set status to scheduled with update_content_plan. It will not publish as a draft.'],
                     $c->status === 'published' => ['first_comment_failed', $c->first_comment_error, 'Call update_first_comment to try again.'],
                     $c->scheduled_at?->lt(now()->subMinutes(self::OVERDUE_MINUTES)) => ['overdue', 'The scheduled time passed but publishing never started.', 'Tell the user the server scheduler (php artisan schedule:run) may not be running.'],
                     default => ['will_fail_when_due', implode(' ', (array) $c->pre_publish_issues), 'Fix this before the scheduled time.'],
@@ -463,6 +516,21 @@ class McpGrowthToolsService
         $idea->update(array_diff_key($args, ['idea_id' => true]));
 
         return $idea->fresh()->toArray();
+    }
+
+    protected function deleteIdeas(array $args): array
+    {
+        $ids = array_values(array_unique($this->validate($args, [
+            'idea_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'idea_ids.*' => ['integer'],
+        ])['idea_ids']));
+        $found = SocialIdea::query()->whereKey($ids)->pluck('id')->all();
+        SocialIdea::query()->whereKey($found)->delete();
+        if ($found) {
+            $this->audit->log('social_ideas_deleted', null, 'MCP deleted '.count($found).' idea(s): #'.implode(', #', $found));
+        }
+
+        return ['deleted' => $found, 'not_found' => array_values(array_diff($ids, $found))];
     }
 
     protected function convertIdea(array $args): array

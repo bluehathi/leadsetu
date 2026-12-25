@@ -17,11 +17,17 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Sleep;
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
 class GoogleDriveService
 {
+    protected const INSTAGRAM_IMAGE_BYTES = 8_000_000;
+
+    /** Images other than JPEG are converted when Instagram fetches them. */
+    protected const CAROUSEL_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
+
     public function __construct(
         protected SocialOAuthSyncService $socialSync,
         protected SocialConnectionService $connections,
@@ -704,8 +710,12 @@ class GoogleDriveService
     protected function publishContentToInstagram(SocialContent $content, GoogleDriveConnection $driveConn): SocialContent
     {
         $this->assertDriveLocked($driveConn);
+        $isCarousel = $content->isCarousel();
+        if ($problem = $content->carouselProblem()) {
+            throw PublishException::permanent($problem);
+        }
         $fileId = $content->drive_file_id ?: $content->drive_thumbnail_file_id;
-        if (! $fileId) {
+        if (! $isCarousel && ! $fileId) {
             throw new RuntimeException('Attach a video or image from Google Drive first.');
         }
 
@@ -718,7 +728,7 @@ class GoogleDriveService
         }
 
         $version = config('services.instagram.graph_version', 'v21.0');
-        $mediaUrl = URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(15), [
+        $mediaUrl = $isCarousel ? null : URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(15), [
             'workspaceId' => $content->workspace_id,
             'fileId' => $fileId,
         ]);
@@ -728,12 +738,14 @@ class GoogleDriveService
             $content->hashtags
         );
 
-        $isVideo = (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
+        $isVideo = ! $isCarousel && (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
         $containerParams = [
             'caption' => mb_substr($caption, 0, 2200),
             'access_token' => $account->access_token,
         ];
-        if ($isVideo) {
+        if ($isCarousel) {
+            $containerParams['media_type'] = 'CAROUSEL';
+        } elseif ($isVideo) {
             $containerParams['media_type'] = 'REELS';
             $containerParams['video_url'] = $mediaUrl;
             if ($content->drive_thumbnail_file_id) {
@@ -762,6 +774,9 @@ class GoogleDriveService
         $finalCaption = $containerParams['caption'];
         $creationId = in_array($content->publish_stage, ['container', 'submitting'], true) ? $content->publish_ref : null;
         if (! $creationId) {
+            if ($isCarousel) {
+                $containerParams['children'] = implode(',', $this->createCarouselSlides($content, $account, $version));
+            }
             $createResp = Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media", $containerParams);
             if (! $createResp->successful() || ! ($creationId = $createResp->json('id'))) {
                 throw $this->metaError($createResp, $account, 'Failed to create Instagram media container.');
@@ -809,7 +824,7 @@ class GoogleDriveService
             $mediaId = $live['id'] ?? null;
             $permalink = $live['permalink'] ?? null;
         } elseif ($lastStatusCode !== 'FINISHED') {
-            throw PublishException::temporary('Instagram is still processing this video.');
+            throw PublishException::temporary('Instagram is still processing this post.');
         } else {
             $this->savePublishProgress($content, 'submitting', (string) $creationId);
             $publish = fn () => Http::post("https://graph.facebook.com/{$version}/{$account->external_id}/media_publish", [
@@ -859,6 +874,139 @@ class GoogleDriveService
         $this->tryPostFirstComment($content);
 
         return $content->fresh()->load('account:id,platform,account_name,handle');
+    }
+
+    /**
+     * Upload every slide and wait until Instagram has processed them all. Unpublished slides are
+     * invisible and expire on their own, so a retry can safely upload them again.
+     *
+     * @return string[] container IDs in slide order
+     */
+    protected function createCarouselSlides(SocialContent $content, SocialAccount $account, string $version): array
+    {
+        $fail = function (int $i, Response $resp, string $fallback) use ($account, $content): PublishException {
+            $error = $this->metaError($resp, $account, $fallback);
+            if (SocialConnectionService::isMetaLoginError($resp)) {
+                return $error;
+            }
+            $message = 'Slide '.($i + 1)." ({$content->drive_media[$i]['name']}): {$error->getMessage()}";
+
+            return $error->kind === PublishException::TEMPORARY ? PublishException::temporary($message) : PublishException::permanent($message);
+        };
+
+        $ids = [];
+        foreach ($content->drive_media as $i => $slide) {
+            $isVideo = str_starts_with($slide['mime_type'], 'video/');
+            $asJpeg = ! $isVideo && ($slide['mime_type'] !== 'image/jpeg' || ($slide['size'] ?? 0) > self::INSTAGRAM_IMAGE_BYTES);
+            $url = URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(30), [
+                'workspaceId' => $content->workspace_id,
+                'fileId' => $slide['id'],
+            ] + ($asJpeg ? ['format' => 'jpg'] : []));
+
+            $resp = Http::timeout(90)->post("https://graph.facebook.com/{$version}/{$account->external_id}/media", [
+                'is_carousel_item' => true,
+                'access_token' => $account->access_token,
+            ] + ($isVideo ? ['media_type' => 'VIDEO', 'video_url' => $url] : ['image_url' => $url]));
+            if (! $resp->successful() || ! $resp->json('id')) {
+                throw $fail($i, $resp, 'Instagram did not accept this slide.');
+            }
+            $ids[$i] = (string) $resp->json('id');
+        }
+
+        $checks = 0;
+        foreach ($ids as $i => $id) {
+            while (true) {
+                $resp = Http::get("https://graph.facebook.com/{$version}/{$id}", [
+                    'fields' => 'status_code,status',
+                    'access_token' => $account->access_token,
+                ]);
+                if ($resp->failed()) {
+                    throw $fail($i, $resp, 'Could not check this slide.');
+                }
+                $status = $resp->json('status_code');
+                if ($status === 'FINISHED') {
+                    break;
+                }
+                if ($status === 'ERROR') {
+                    throw PublishException::permanent('Slide '.($i + 1)." ({$content->drive_media[$i]['name']}): Instagram could not process it. ".$resp->json('status'));
+                }
+                if ($status === 'EXPIRED' || ++$checks > 120) {
+                    throw PublishException::temporary('Instagram is still processing the slides.');
+                }
+                Sleep::for(3)->seconds();
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Look up Drive files chosen as carousel slides, in the given order.
+     *
+     * @param string[] $fileIds
+     */
+    public function resolveCarouselSlides(?GoogleDriveConnection $conn, array $fileIds): array
+    {
+        $fileIds = array_values($fileIds);
+        if (! $fileIds) {
+            return [];
+        }
+        if (count($fileIds) > SocialContent::MAX_SLIDES) {
+            throw new InvalidArgumentException('A carousel can have at most '.SocialContent::MAX_SLIDES.' slides.');
+        }
+        if (! $conn) {
+            throw new InvalidArgumentException('Google Drive is not connected.');
+        }
+        $this->assertDriveLocked($conn);
+
+        return array_map(function ($fileId, int $i) use ($conn) {
+            $number = $i + 1;
+            $file = $this->findOrFetchFile($conn, (string) $fileId);
+            if (! $file) {
+                throw new InvalidArgumentException("Slide {$number} was not found in Google Drive.");
+            }
+            if (! $this->isParentAllowedInLockedTree($conn, $file->parent_folder_id)) {
+                throw new InvalidArgumentException("Slide {$number} ({$file->name}) is outside the locked Google Drive folder.");
+            }
+            if (! in_array($file->mime_type, self::CAROUSEL_TYPES, true)) {
+                throw new InvalidArgumentException("Slide {$number} ({$file->name}) must be a JPG, PNG, WebP, MP4 or MOV file.");
+            }
+
+            return ['id' => $file->drive_file_id, 'name' => $file->name, 'mime_type' => $file->mime_type, 'size' => $file->size];
+        }, $fileIds, array_keys($fileIds));
+    }
+
+    /** Instagram only takes JPEG images up to 8 MB, so convert a Drive image to one. */
+    public function jpegForSignedProxy(int $workspaceId, string $fileId): string
+    {
+        $source = (string) $this->streamFileForSignedProxy($workspaceId, $fileId)['stream'];
+        $size = @getimagesizefromstring($source);
+        if (! $size || $size[0] * $size[1] > 40_000_000) {
+            throw new RuntimeException('The image is unreadable or larger than 40 megapixels.');
+        }
+        @ini_set('memory_limit', '512M');
+        $image = @imagecreatefromstring($source);
+        if (! $image) {
+            throw new RuntimeException('The image could not be read.');
+        }
+        // Converting drops the "rotate me" tag phones write, so apply it first.
+        $orientation = $size['mime'] === 'image/jpeg' && function_exists('exif_read_data')
+            ? (@exif_read_data('data://image/jpeg;base64,'.base64_encode($source))['Orientation'] ?? 1)
+            : 1;
+        if ($angle = [3 => 180, 6 => 270, 8 => 90][$orientation] ?? 0) {
+            $image = imagerotate($image, $angle, 0);
+        }
+
+        $width = min(1440, imagesx($image)); // Instagram's maximum width
+        $height = max(1, (int) round(imagesy($image) * $width / imagesx($image)));
+        $canvas = imagecreatetruecolor($width, $height);
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255)); // JPEG has no transparency
+        imagecopyresampled($canvas, $image, 0, 0, 0, 0, $width, $height, imagesx($image), imagesy($image));
+
+        ob_start();
+        imagejpeg($canvas, null, 90);
+
+        return (string) ob_get_clean();
     }
 
     protected function publishContentToFacebook(SocialContent $content, GoogleDriveConnection $driveConn): SocialContent

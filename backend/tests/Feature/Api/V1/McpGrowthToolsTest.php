@@ -91,6 +91,20 @@ class McpGrowthToolsTest extends TestCase
         $this->mcp('convert_idea_to_draft', ['idea_id' => $new[0]['id']]);
     }
 
+    public function test_ideas_can_be_deleted_only_in_their_own_workspace(): void
+    {
+        $account = $this->account();
+        $saved = $this->mcp('save_ideas', ['social_account_id' => $account->id, 'ideas' => [['title' => 'A', 'rationale' => 'x'], ['title' => 'B', 'rationale' => 'x']]])['saved'];
+        $ids = array_column($saved, 'id');
+
+        $this->assertSame(['deleted' => [], 'not_found' => $ids], $this->mcp('delete_ideas', ['idea_ids' => $ids], ['content:write'], Workspace::factory()->create()));
+        $this->assertSame(['deleted' => [$ids[0]], 'not_found' => [9999]], $this->mcp('delete_ideas', ['idea_ids' => [$ids[0], 9999]]));
+        $this->assertSame(['B'], array_column($this->mcp('list_ideas'), 'title'));
+
+        $this->expectExceptionMessage("requires the 'content:write' scope");
+        $this->mcp('delete_ideas', ['idea_ids' => $ids], ['readonly']);
+    }
+
     public function test_keyword_metrics_need_a_source_and_updates_keep_other_fields(): void
     {
         $this->mcp('save_keywords', ['keywords' => [['keyword' => 'ramayan', 'platform' => 'youtube', 'search_volume' => 900, 'source' => 'vidIQ']]]);

@@ -14,6 +14,8 @@ class SocialContent extends Model
     public const PLATFORMS = ['youtube', 'instagram', 'facebook'];
     public const TYPES = ['video', 'short', 'reel', 'post', 'carousel'];
     public const STATUSES = ['idea', 'competitor_idea', 'draft', 'scheduled', 'published'];
+    public const MIN_SLIDES = 2;
+    public const MAX_SLIDES = 20;
     public const TRIAL_STRATEGIES = ['SS_PERFORMANCE', 'MANUAL'];
 
     public const CLEARED_PUBLISH_STATE = [
@@ -31,7 +33,7 @@ class SocialContent extends Model
     /** Fields baked into an Instagram container when it is created. */
     protected const UPLOADED_FIELDS = [
         'social_account_id', 'title', 'description', 'hashtags', 'content_type', 'drive_file_id', 'drive_mime_type',
-        'drive_thumbnail_file_id', 'thumbnail_url', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy',
+        'drive_thumbnail_file_id', 'drive_media', 'thumbnail_url', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy',
     ];
 
     protected $hidden = ['publish_ref'];
@@ -59,6 +61,7 @@ class SocialContent extends Model
         'drive_file_url',
         'drive_mime_type',
         'drive_thumbnail_file_id',
+        'drive_media',
         'thumbnail_status',
         'thumbnail_error',
         'thumbnail_synced_at',
@@ -85,6 +88,7 @@ class SocialContent extends Model
         'tags' => 'array',
         'hashtags' => 'array',
         'seo_breakdown' => 'array',
+        'drive_media' => 'array',
         'scheduled_at' => 'datetime',
         'published_at' => 'datetime',
         'thumbnail_synced_at' => 'datetime',
@@ -125,6 +129,24 @@ class SocialContent extends Model
                 $content->forceFill(['publish_stage' => null, 'publish_ref' => null, 'publish_ref_at' => null]);
             }
         });
+    }
+
+    public function isCarousel(): bool
+    {
+        return $this->platform === 'instagram' && $this->content_type === 'carousel';
+    }
+
+    /** Why the slides cannot be published as a carousel, or null when they can. */
+    public function carouselProblem(): ?string
+    {
+        $count = count($this->drive_media ?? []);
+
+        return match (true) {
+            ! $this->isCarousel() => null,
+            $count < self::MIN_SLIDES => 'A carousel needs at least '.self::MIN_SLIDES." slides (it has {$count}).",
+            $count > self::MAX_SLIDES => 'A carousel can have at most '.self::MAX_SLIDES." slides (it has {$count}).",
+            default => null,
+        };
     }
 
     /** The platform has confirmed this post exists. */

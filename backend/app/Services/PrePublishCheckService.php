@@ -59,6 +59,10 @@ class PrePublishCheckService
         $needsDriveMedia = in_array($content->platform, ['youtube', 'instagram'], true);
         if ($content->platform === 'youtube' && ! $content->drive_file_id) {
             $issues[] = 'No Google Drive video file attached for YouTube upload.';
+        } elseif ($content->isCarousel()) {
+            if ($problem = $content->carouselProblem()) {
+                $issues[] = $problem;
+            }
         } elseif ($content->platform === 'instagram' && ! $content->drive_file_id && ! $content->drive_thumbnail_file_id) {
             $issues[] = 'No Google Drive video or image attached for Instagram publish.';
         }
@@ -69,7 +73,7 @@ class PrePublishCheckService
                 ->first();
 
             if (! $driveConn) {
-                if ($content->drive_file_id || $content->drive_thumbnail_file_id) {
+                if ($content->isCarousel() || $content->drive_file_id || $content->drive_thumbnail_file_id) {
                     $issues[] = 'Google Drive is disconnected — reconnect Drive to access attached media.';
                 }
             } else {
@@ -82,6 +86,11 @@ class PrePublishCheckService
                             $videoFile = $this->driveService->findOrFetchFile($driveConn, $content->drive_file_id);
                             if (! $videoFile) {
                                 $issues[] = 'Attached Google Drive video file was not found (may have been deleted/trashed).';
+                            }
+                        }
+                        foreach ($content->isCarousel() ? ($content->drive_media ?? []) : [] as $i => $slide) {
+                            if (! $this->driveService->findOrFetchFile($driveConn, $slide['id'])) {
+                                $issues[] = 'Slide '.($i + 1)." ({$slide['name']}) was not found in Google Drive.";
                             }
                         }
                         if ($content->drive_thumbnail_file_id) {

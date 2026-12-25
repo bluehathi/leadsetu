@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 
+const SLIDE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
+
 export default function DriveFilePickerModal({
     mode,
     initialFolderId = null,
     initialFolderName = null,
+    selectedIds = [],
     onSelect,
     onClose,
 }) {
@@ -102,6 +105,7 @@ export default function DriveFilePickerModal({
     const items = allItems.filter((f) => {
         if (f.is_folder) return true;
         if (mode === 'folder') return false;
+        if (mode === 'slides') return SLIDE_TYPES.includes(f.mime_type);
         return mode === 'video' ? f.is_video : f.is_image;
     });
 
@@ -115,11 +119,15 @@ export default function DriveFilePickerModal({
                                 ? 'Link Google Drive Folder'
                                 : mode === 'video'
                                 ? 'Select Video from Google Drive'
+                                : mode === 'slides'
+                                ? `Add Carousel Slides (${selectedIds.length} added)`
                                 : 'Select Thumbnail from Google Drive'}
                         </h3>
                         <p className="text-xs text-gray-500">
                             {mode === 'folder'
                                 ? 'Browse and select a Google Drive folder to link with this content'
+                                : mode === 'slides'
+                                ? 'Click files in the order they should appear, then press Done'
                                 : `Showing cached folder & ${mode === 'video' ? 'video' : 'image'} metadata from DB`}
                         </p>
                     </div>
@@ -165,7 +173,7 @@ export default function DriveFilePickerModal({
                             onClick={onClose}
                             className="rounded-lg border px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-50"
                         >
-                            Close
+                            {mode === 'slides' ? 'Done' : 'Close'}
                         </button>
                     </div>
                 </div>
@@ -350,7 +358,7 @@ export default function DriveFilePickerModal({
                                                     setBreadcrumbs([...breadcrumbs, { id: file.id, name: file.name }]);
                                                 } else {
                                                     onSelect(file);
-                                                    onClose();
+                                                    if (mode !== 'slides') onClose();
                                                 }
                                             }}
                                             role="button"
@@ -363,7 +371,7 @@ export default function DriveFilePickerModal({
                                                         setBreadcrumbs([...breadcrumbs, { id: file.id, name: file.name }]);
                                                     } else {
                                                         onSelect(file);
-                                                        onClose();
+                                                        if (mode !== 'slides') onClose();
                                                     }
                                                 }
                                             }}
@@ -377,13 +385,13 @@ export default function DriveFilePickerModal({
                                                 />
                                             ) : (
                                                 <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 text-lg">
-                                                    {file.is_folder ? '📁' : mode === 'video' ? '🎬' : '🖼️'}
+                                                    {file.is_folder ? '📁' : mode === 'video' || file.is_video ? '🎬' : '🖼️'}
                                                 </div>
                                             )}
                                             <div className="min-w-0 flex-1">
                                                 <div className="truncate text-sm font-medium text-gray-900">{file.name}</div>
                                                 <div className="text-xs text-gray-500">
-                                                    {file.is_folder ? 'Open folder →' : 'Click to select'}
+                                                    {file.is_folder ? 'Open folder →' : selectedIds.includes(file.id) ? `✓ Slide ${selectedIds.indexOf(file.id) + 1}` : 'Click to select'}
                                                 </div>
                                             </div>
                                             {mode === 'folder' && file.is_folder && (
@@ -404,7 +412,7 @@ export default function DriveFilePickerModal({
                                     </div>
                                     {mode !== 'folder' && items.filter((f) => !f.is_folder).length === 0 && (
                                         <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-500">
-                                            Open a folder above to pick a {mode === 'video' ? 'video' : 'thumbnail image'} (or click Refresh).
+                                            Open a folder above to pick a {mode === 'slides' ? 'slides' : mode === 'video' ? 'video' : 'thumbnail image'} (or click Refresh).
                                         </div>
                                     )}
                                 </div>

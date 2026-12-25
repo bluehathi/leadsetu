@@ -438,10 +438,19 @@ export default function SocialStudio() {
         onSuccess: invalidateAll,
     });
 
+    const dismissedIdeas = ideas.filter((i) => i.status === 'dismissed').length;
+    const templateIdeas = ideas.filter((i) => i.source === 'template' && i.status !== 'converted').length;
+
     const updateIdeaMut = useMutation({
         mutationFn: ({ id, status }) => socialApi.updateIdeaStatus(id, status),
         onSuccess: invalidateAll,
     });
+
+    const onIdeaDeleteError = (err) => alert(err?.response?.data?.message || 'Could not delete. Please try again.');
+    const deleteIdeaMut = useMutation({ mutationFn: socialApi.deleteIdea, onSuccess: invalidateAll, onError: onIdeaDeleteError });
+    const deleteTemplateIdeasMut = useMutation({ mutationFn: socialApi.deleteTemplateIdeas, onSuccess: invalidateAll, onError: onIdeaDeleteError });
+    const [showDismissed, setShowDismissed] = useState(false);
+    const visibleIdeas = showDismissed ? ideas : ideas.filter((i) => i.status !== 'dismissed');
 
     const convertIdeaMut = useMutation({
         mutationFn: ({ id, accountId }) => socialApi.convertIdea(id, accountId),
@@ -644,7 +653,7 @@ export default function SocialStudio() {
                             : t.id === 'competitors'
                             ? competitors.length
                             : t.id === 'ideas'
-                            ? ideas.length
+                            ? ideas.filter((i) => i.status !== 'dismissed').length
                             : null;
                     return (
                         <button
@@ -1601,14 +1610,35 @@ export default function SocialStudio() {
             {/* TAB 5: IDEAS */}
             {tab === 'ideas' && (
                 <div className="space-y-4">
-                    {ideas.length === 0 ? (
+                    {ideas.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <label className="flex items-center gap-2 text-gray-600">
+                                <input type="checkbox" checked={showDismissed} onChange={(e) => setShowDismissed(e.target.checked)} />
+                                Show dismissed ({dismissedIdeas})
+                            </label>
+                            {can('use_growth_tools') && templateIdeas > 0 && (
+                                <button
+                                    disabled={deleteTemplateIdeasMut.isPending}
+                                    onClick={() => {
+                                        if (window.confirm('Delete all old template ideas on every platform? This cannot be undone. Researched ideas are kept.')) {
+                                            deleteTemplateIdeasMut.mutate();
+                                        }
+                                    }}
+                                    className="rounded-lg border border-red-200 px-2.5 py-1 font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                    {deleteTemplateIdeasMut.isPending ? 'Deleting…' : `Delete old template ideas (${templateIdeas})`}
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    {visibleIdeas.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-                            <p className="text-sm font-medium text-gray-700">No ideas saved yet</p>
+                            <p className="text-sm font-medium text-gray-700">{ideas.length ? 'All ideas are dismissed' : 'No ideas saved yet'}</p>
                             <p className="mt-1 text-xs text-gray-500">Ask Claude for ideas for a channel. The ones it saves appear here.</p>
                         </div>
                     ) : (
                         <div className="grid gap-4 md:grid-cols-2">
-                            {ideas.map((idea) => (
+                            {visibleIdeas.map((idea) => (
                                 <div key={idea.id} className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-indigo-200">
                                     <div>
                                         <div className="flex items-center justify-between gap-2">
@@ -1658,6 +1688,17 @@ export default function SocialStudio() {
                                                 </button>
                                             )}
                                         </>
+                                    )}
+                                    {can('use_growth_tools') && (
+                                        <button
+                                            disabled={deleteIdeaMut.isPending}
+                                            onClick={() => {
+                                                if (window.confirm(`Delete "${idea.title}"? This cannot be undone.`)) deleteIdeaMut.mutate(idea.id);
+                                            }}
+                                            className="ml-auto font-medium text-red-600 hover:underline disabled:opacity-50"
+                                        >
+                                            Delete
+                                        </button>
                                     )}
                                 </div>
                             </div>

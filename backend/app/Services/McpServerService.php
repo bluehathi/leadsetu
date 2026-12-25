@@ -157,7 +157,7 @@ class McpServerService
             ],
             [
                 'name' => 'get_video_retention',
-                'description' => 'Get audience retention data for a YouTube video (100-point second-by-second curve + top 3 biggest drop seconds) or Instagram Reel (reels_skip_rate, avg_watch_time, total_watch_time, completion_ratio). Reads DB cache by default, or pass refresh=true to sync live.',
+                'description' => 'Get audience retention data for a YouTube video (100-point second-by-second curve + top 3 biggest drop seconds) or Instagram Reel (reels_skip_rate, avg_watch_time, total_watch_time, completion_ratio, plus the retention graph if one was saved with save_reel_retention_curve). Reads DB cache by default, or pass refresh=true to sync live.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -263,6 +263,7 @@ class McpServerService
                             'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID to link with this content'],
                             'drive_file_id' => ['type' => 'string', 'description' => 'Optional Google Drive video file ID from list_drive_files'],
                             'drive_thumbnail_file_id' => ['type' => 'string', 'description' => 'Optional Google Drive thumbnail image file ID'],
+                            'drive_media_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 20, 'description' => 'Instagram carousel slides: 2-20 Google Drive file IDs in display order (JPG, PNG, WebP, MP4 or MOV). Set content_type to carousel. Instagram crops every slide to the shape of the first one, so use the same size for all, between 4:5 and 1.91:1.'],
                         ],
                         'required' => ['social_account_id', 'title'],
                     ],
@@ -295,6 +296,7 @@ class McpServerService
                             'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID to link with this content (pass empty string to clear)'],
                             'drive_file_id' => ['type' => 'string'],
                             'drive_thumbnail_file_id' => ['type' => 'string'],
+                            'drive_media_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 20, 'description' => 'Instagram carousel slides: 2-20 Google Drive file IDs in display order (JPG, PNG, WebP, MP4 or MOV). Set content_type to carousel. Instagram crops every slide to the shape of the first one, so use the same size for all, between 4:5 and 1.91:1. Replaces all current slides; an empty list removes them.'],
                         ],
                         'required' => ['content_id'],
                     ],
@@ -433,7 +435,7 @@ class McpServerService
                 ],
                 [
                     'name' => 'publish_content_now',
-                    'description' => 'Immediately publish (or retry publishing) a draft, scheduled, or failed Content Planner item to YouTube, Instagram, or Facebook.',
+                    'description' => 'Immediately publish (or retry publishing) a draft, scheduled, or failed Content Planner item to YouTube, Instagram, or Facebook. Carousels publish in the background: the reply says queued, so check list_content_planner after a minute.',
                     'inputSchema' => [
                         'type' => 'object',
                         'properties' => [
@@ -916,7 +918,7 @@ class McpServerService
             ->offset(($page - 1) * $limit)
             ->limit($limit)
             ->get([
-                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
+                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'drive_media', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
             ])
             ->map(function (SocialContent $item) use ($tz) {
                 $arr = $item->toArray();
@@ -1012,10 +1014,10 @@ class McpServerService
         }
 
         $status = in_array($args['status'] ?? 'draft', ['idea', 'competitor_idea', 'draft', 'scheduled'], true)
-            ? $args['status']
+            ? ($args['status'] ?? 'draft')
             : 'draft';
         $contentType = in_array($args['content_type'] ?? 'video', SocialContent::TYPES, true)
-            ? $args['content_type']
+            ? ($args['content_type'] ?? 'video')
             : 'video';
 
         $data = [
@@ -1039,7 +1041,7 @@ class McpServerService
             'scheduled_at' => Workspace::parseInTimezone($args['scheduled_at'] ?? null, $this->workspaceTimezone()),
         ];
 
-        $data = array_merge($data, $this->resolveDriveAttachments($args));
+        $data = array_merge($data, $this->resolveDriveAttachments($args), $this->resolveSlides($args, $account->platform));
         $scored = $this->growthService->scoreContent($data);
 
         $content = SocialContent::create(array_merge($data, $scored));
@@ -1113,7 +1115,7 @@ class McpServerService
             $updates['trial_graduation_strategy'] = $args['trial_graduation_strategy'];
         }
 
-        $updates = array_merge($updates, $this->resolveDriveAttachments($args));
+        $updates = array_merge($updates, $this->resolveDriveAttachments($args), $this->resolveSlides($args, $content->platform));
         $merged = array_merge($content->toArray(), $updates);
         $scored = $this->growthService->scoreContent($merged);
 
@@ -1194,6 +1196,7 @@ class McpServerService
             'drive_file_url' => $source->drive_file_url,
             'drive_mime_type' => $source->drive_mime_type,
             'drive_thumbnail_file_id' => $source->drive_thumbnail_file_id,
+            'drive_media' => $source->drive_media,
             'target_keyword' => $source->target_keyword,
             'status' => 'draft',
             'scheduled_at' => null,
@@ -1434,6 +1437,17 @@ class McpServerService
             throw new InvalidArgumentException("privacy_status must be 'public', 'unlisted', or 'private'.");
         }
 
+        if ($content->isCarousel()) {
+            // Uploading many slides can outlast an MCP request.
+            if ($problem = $content->carouselProblem()) {
+                throw new InvalidArgumentException($problem);
+            }
+            $queued = $this->publisher->queue($content, $privacy);
+            $this->audit->log('social_content_publish_queued', $queued, "MCP queued carousel '{$queued->title}'");
+
+            return $queued->toArray() + ['note' => 'Publishing in the background. Check list_content_planner in about a minute.'];
+        }
+
         $updated = $this->publisher->publishNow($content, $privacy);
         $this->audit->log('social_content_published_now', $updated, "MCP published '{$updated->title}' to {$updated->platform}");
         app(NotificationService::class)->notifyWorkspace(
@@ -1516,6 +1530,22 @@ class McpServerService
         $this->audit->log('google_drive_file_deleted', $conn, "MCP ".($permanent ? 'permanently deleted' : 'trashed')." Google Drive item {$fileId}");
 
         return $result;
+    }
+
+    protected function resolveSlides(array $args, string $platform): array
+    {
+        if (! isset($args['drive_media_ids'])) {
+            return [];
+        }
+        if (! is_array($args['drive_media_ids'])) {
+            throw new InvalidArgumentException('drive_media_ids must be a list of Google Drive file IDs.');
+        }
+        if ($args['drive_media_ids'] && $platform !== 'instagram') {
+            throw new InvalidArgumentException('Carousel slides only work on Instagram.');
+        }
+        $conn = $args['drive_media_ids'] ? $this->requireDriveConnection() : null;
+
+        return ['drive_media' => $this->driveService->resolveCarouselSlides($conn, $args['drive_media_ids']) ?: null];
     }
 
     protected function resolveDriveAttachments(array $args): array

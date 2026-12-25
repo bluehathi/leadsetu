@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
+import ReelWatchTable from '../components/ReelWatchTable';
 import { socialApi } from '../api/social';
 import YouTubeDeepAnalytics from '../components/YouTubeDeepAnalytics';
 
@@ -227,6 +228,8 @@ export default function ChannelAnalytics() {
                     </div>
                 </div>
             )}
+
+            {account.platform === 'instagram' && <ReelWatchTable accountId={id} />}
 
             {recentItems.length > 0 && (
                 <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">

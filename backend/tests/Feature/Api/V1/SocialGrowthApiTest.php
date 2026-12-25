@@ -163,7 +163,7 @@ class SocialGrowthApiTest extends TestCase
             ->assertJsonCount(1, 'data');
 
         // Static generation is gone; ideas and keywords arrive through MCP
-        $this->postJson('/api/v1/social/ideas/generate')->assertNotFound();
+        $this->postJson('/api/v1/social/ideas/generate')->assertStatus(405);
         $this->postJson('/api/v1/social/keywords/analyze')->assertStatus(405);
 
         $idea = \App\Models\SocialIdea::create(['social_account_id' => $ig['id'], 'platform' => 'instagram', 'title' => 'Researched idea']);
@@ -174,6 +174,35 @@ class SocialGrowthApiTest extends TestCase
             ->assertJsonPath('data.platform', 'instagram')
             ->assertJsonPath('data.content_type', 'reel')
             ->assertJsonPath('data.status', 'draft');
+    }
+
+    public function test_ideas_can_be_deleted_one_by_one_and_old_templates_in_bulk(): void
+    {
+        $user = $this->tenantUser(self::PERMS);
+        $other = $this->tenantUser(self::PERMS);
+        $idea = fn (int $workspaceId, string $title, ?string $source, string $status = 'new') => \App\Models\SocialIdea::withoutGlobalScopes()->forceCreate([
+            'workspace_id' => $workspaceId, 'platform' => 'youtube', 'title' => $title, 'source' => $source, 'status' => $status,
+        ]);
+        $researched = $idea($user->workspace_id, 'Researched', 'vidIQ');
+        $single = $idea($user->workspace_id, 'Single', null);
+        $idea($user->workspace_id, 'Template new', 'template');
+        $idea($user->workspace_id, 'Template dismissed', 'template', 'dismissed');
+        $converted = $idea($user->workspace_id, 'Template converted', 'template', 'converted');
+        $foreign = $idea($other->workspace_id, 'Other workspace', 'template');
+
+        $this->actingAs($this->tenantUser(['view_social_accounts'], $user->workspace), 'sanctum');
+        $this->deleteJson("/api/v1/social/ideas/{$single->id}")->assertForbidden();
+        $this->deleteJson('/api/v1/social/ideas/templates')->assertForbidden();
+
+        $this->actingAs($user, 'sanctum');
+        $this->deleteJson("/api/v1/social/ideas/{$single->id}")->assertNoContent();
+        $this->deleteJson("/api/v1/social/ideas/{$foreign->id}")->assertNotFound();
+        $this->deleteJson('/api/v1/social/ideas/templates')->assertOk()->assertJsonPath('data.deleted', 2);
+
+        $this->assertEqualsCanonicalizing(
+            [$researched->id, $converted->id, $foreign->id],
+            \App\Models\SocialIdea::withoutGlobalScopes()->pluck('id')->all()
+        );
     }
 
     public function test_youtube_and_instagram_oauth_connect_and_auto_sync(): void

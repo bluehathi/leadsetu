@@ -177,10 +177,14 @@ class VideoRetentionService
             }
         }
 
-        $durationSeconds = $this->resolveInstagramDurationSeconds($account, $mediaId, $durationHintSeconds);
-        $avgWatchMs = $metrics['ig_reels_avg_watch_time'] !== null ? (int) round($metrics['ig_reels_avg_watch_time']) : null;
-        $totalWatchMs = $metrics['ig_reels_video_view_total_time'] !== null ? (int) round($metrics['ig_reels_video_view_total_time']) : null;
-        $skipRate = $metrics['reels_skip_rate'] !== null ? round($metrics['reels_skip_rate'], 2) : null;
+        $existing = VideoRetention::withoutGlobalScopes()
+            ->where('social_account_id', $account->id)->where('video_id', $mediaId)->first();
+        $durationSeconds = $existing?->duration_seconds
+            ?? $this->resolveInstagramDurationSeconds($account, $mediaId, $durationHintSeconds);
+        // A failed request must not wipe an earlier reading.
+        $avgWatchMs = $metrics['ig_reels_avg_watch_time'] !== null ? (int) round($metrics['ig_reels_avg_watch_time']) : $existing?->avg_watch_time_ms;
+        $totalWatchMs = $metrics['ig_reels_video_view_total_time'] !== null ? (int) round($metrics['ig_reels_video_view_total_time']) : $existing?->total_watch_time_ms;
+        $skipRate = $metrics['reels_skip_rate'] !== null ? round($metrics['reels_skip_rate'], 2) : $existing?->reels_skip_rate;
         $completionRatio = ($durationSeconds && $durationSeconds > 0 && $avgWatchMs !== null)
             ? round(($avgWatchMs / 1000) / $durationSeconds, 4)
             : null;
@@ -265,7 +269,76 @@ class VideoRetentionService
 
         $duration = (int) ($cached?->payload['video']['duration_seconds'] ?? 0);
 
-        return $duration > 0 ? $duration : null;
+        return $duration > 0 ? $duration : $this->measureInstagramDuration($account, $mediaId);
+    }
+
+    /** Instagram does not report a Reel's length, so read it from the start of the video file. */
+    protected function measureInstagramDuration(SocialAccount $account, string $mediaId): ?int
+    {
+        try {
+            $version = config('services.instagram.graph_version', 'v21.0');
+            $media = Http::get("https://graph.facebook.com/{$version}/{$mediaId}", [
+                'fields' => 'media_type,media_url',
+                'access_token' => $account->access_token,
+            ]);
+            // media_url is left out for Reels with licensed music.
+            if ($media->json('media_type') !== 'VIDEO' || ! ($url = $media->json('media_url'))) {
+                return null;
+            }
+            $seconds = $this->mp4Duration($url);
+
+            return $seconds ? max(1, (int) round($seconds)) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Find the MP4 "mvhd" header, downloading only small pieces of the file. */
+    protected function mp4Duration(string $url): ?float
+    {
+        $offset = 0;
+        for ($hop = 0; $hop < 8; $hop++) {
+            $resp = Http::timeout(20)->withOptions(['stream' => true])->withHeaders(['Range' => "bytes={$offset}-".($offset + 65535)])->get($url);
+            if (! $resp->successful() || ($offset > 0 && $resp->status() !== 206)) {
+                return null;
+            }
+            $body = $resp->toPsrResponse()->getBody();
+            $data = '';
+            while (strlen($data) < 65536 && ! $body->eof()) {
+                $data .= $body->read(65536 - strlen($data));
+            }
+            $body->close();
+
+            $pos = 0;
+            while ($pos + 48 <= strlen($data)) {
+                $size = unpack('N', $data, $pos)[1];
+                $type = substr($data, $pos + 4, 4);
+                if ($type === 'moov') {
+                    $pos += 8; // look inside it
+                    continue;
+                }
+                if ($type === 'mvhd') {
+                    [$scale, $length] = ord($data[$pos + 8]) === 1
+                        ? [unpack('N', $data, $pos + 28)[1], unpack('J', $data, $pos + 32)[1]]
+                        : [unpack('N', $data, $pos + 20)[1], unpack('N', $data, $pos + 24)[1]];
+
+                    return $scale > 0 ? $length / $scale : null;
+                }
+                if ($size === 1) {
+                    $size = unpack('J', $data, $pos + 8)[1];
+                }
+                if ($size < 8) {
+                    return null;
+                }
+                $pos += $size;
+            }
+            if ($pos === 0) {
+                return null;
+            }
+            $offset += $pos;
+        }
+
+        return null;
     }
 
     protected function formatResponse(SocialAccount $account, string $videoId, Collection $rows, string $source): array
@@ -293,8 +366,17 @@ class VideoRetentionService
                     'ig_reels_video_view_total_time_seconds' => $totalWatchSec,
                     'completion_ratio' => $row->watch_ratio,
                 ] : null,
-                'points' => [],
-                'biggest_drops' => [],
+                'points' => $curve = array_map(fn ($p) => [
+                    'second' => $p['second'],
+                    'elapsed_ratio' => $durationSeconds ? round($p['second'] / $durationSeconds, 4) : null,
+                    'watch_ratio' => round($p['percent'] / 100, 4),
+                    'relative_performance' => null,
+                ], $row?->curve ?? []),
+                'biggest_drops' => $this->computeBiggestDrops($curve, 3),
+                'curve_saved_at' => $row?->curve_saved_at?->toIso8601String(),
+                'note' => $curve
+                    ? 'The graph was read from an Instagram screenshot, so its values are approximate.'
+                    : 'Instagram does not share its retention graph with other apps. Send Claude a screenshot of the Reel\'s retention graph to store it here.',
             ];
         }
 
@@ -354,10 +436,10 @@ class VideoRetentionService
         $picked = [];
         $seenSeconds = [];
         foreach ($drops as $d) {
-            if (isset($seenSeconds[$d['second']])) {
+            if (isset($seenSeconds[(string) $d['second']])) {
                 continue;
             }
-            $seenSeconds[$d['second']] = true;
+            $seenSeconds[(string) $d['second']] = true;
             $picked[] = $d;
             if (count($picked) >= $limit) {
                 break;

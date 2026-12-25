@@ -134,6 +134,9 @@ class WeeklyPlanService
             throw new InvalidArgumentException('social_account_id is required.');
         }
         $account = SocialAccount::findOrFail($accountId);
+        if (($item['content_type'] ?? null) === 'carousel' && $account->platform !== 'instagram') {
+            throw new InvalidArgumentException('Carousels only work on Instagram.');
+        }
 
         $pending = SocialPlanProposal::query()->where('status', 'pending');
         if (($content && (clone $pending)->where('social_content_id', $content->id)->exists())
@@ -207,7 +210,7 @@ class WeeklyPlanService
             'title' => $content->title,
             'scheduled_at' => $this->local($at),
             'result' => $ready ? 'scheduled' : 'draft_needs_media',
-            'next_step' => $ready ? null : 'Attach the Drive video with update_content_plan and set status to scheduled. It will not publish before that.',
+            'next_step' => $ready ? null : 'Attach the Drive media with update_content_plan (carousel slides go in drive_media_ids) and set status to scheduled. It will not publish before that.',
         ];
     }
 
@@ -240,6 +243,10 @@ class WeeklyPlanService
     /** Whether the post has everything it needs to publish. */
     public function hasMedia(SocialContent $content): bool
     {
+        if ($content->isCarousel()) {
+            return $content->carouselProblem() === null;
+        }
+
         return match ($content->platform) {
             'youtube' => ! empty($content->drive_file_id),
             'instagram' => ! empty($content->drive_file_id)

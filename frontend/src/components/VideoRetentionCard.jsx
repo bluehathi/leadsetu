@@ -47,7 +47,8 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
     const plotH = height - padT - padB;
 
     const maxRatio = Math.max(1.0, ...points.map((p) => Number(p.watch_ratio || 0)));
-    const xFor = (idx) => padL + (points.length > 1 ? (idx / (points.length - 1)) * plotW : 0);
+    // Points read from a screenshot are not evenly spaced, so place them by time.
+    const xFor = (idx) => padL + Math.min(1, Number(points[idx]?.elapsed_ratio || 0)) * plotW;
     const yFor = (val) => padT + plotH - (Math.max(0, Number(val || 0)) / maxRatio) * plotH;
 
     const linePath = points
@@ -78,7 +79,7 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                     </div>
                     <p className="text-xs text-gray-500">
                         {platform === 'instagram'
-                            ? 'Hook skip rate, average watch time & total replay watch time.'
+                            ? 'How many people skip early, and how long the rest stay.'
                             : 'Second-by-second audience watch ratio (red markers = biggest drop-off seconds).'}
                         {data?.fetched_at ? ` · Synced ${new Date(data.fetched_at).toLocaleString()}` : ''}
                     </p>
@@ -99,17 +100,10 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                 </div>
             )}
 
-            {isLoading ? (
-                <div className="py-6 text-sm text-gray-500">Loading retention data…</div>
-            ) : isError ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                    {error?.response?.data?.message || 'Retention data is not available yet (YouTube typically publishes it 48h after upload).'}
-                </div>
-            ) : platform === 'instagram' ? (
-                summary ? (
+            {platform === 'instagram' && summary && (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <div className="text-[11px] font-medium text-gray-500">3s Skip Rate</div>
+                            <div className="text-[11px] font-medium text-gray-500">Skipped in first 3s</div>
                             <div className="mt-1 text-xl font-bold text-gray-900">
                                 {summary.reels_skip_rate !== null ? `${summary.reels_skip_rate}%` : '—'}
                             </div>
@@ -132,16 +126,21 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                             <div className="text-[11px] text-gray-400">Includes replays</div>
                         </div>
                         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <div className="text-[11px] font-medium text-gray-500">Avg Completion</div>
+                            <div className="text-[11px] font-medium text-gray-500">Avg % Watched</div>
                             <div className="mt-1 text-xl font-bold text-gray-900">
                                 {summary.completion_ratio !== null ? `${(summary.completion_ratio * 100).toFixed(1)}%` : '—'}
                             </div>
                             <div className="text-[11px] text-gray-400">Avg watch / reel length</div>
                         </div>
                     </div>
-                ) : (
-                    <p className="text-sm text-gray-500">No Instagram Reels retention metrics cached yet.</p>
-                )
+            )}
+
+            {isLoading ? (
+                <div className="py-6 text-sm text-gray-500">Loading retention data…</div>
+            ) : isError ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    {error?.response?.data?.message || 'Retention data is not available yet (YouTube typically publishes it 48h after upload).'}
+                </div>
             ) : points.length === 0 ? (
                 <p className="text-sm text-gray-500">
                     {data?.note || 'No YouTube retention curve available yet (YouTube Analytics typically has a 48–72 hour reporting lag).'}
@@ -222,6 +221,8 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                             })}
                         </svg>
                     </div>
+
+                    {platform === 'instagram' && <p className="text-[11px] text-gray-500">{data?.note}</p>}
 
                     {hovered && (
                         <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-xs text-indigo-900">
