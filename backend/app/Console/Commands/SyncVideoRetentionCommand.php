@@ -47,6 +47,7 @@ class SyncVideoRetentionCommand extends Command
         }
 
         $this->info("Video retention sync complete: {$synced} synced, {$skipped} skipped, {$failed} failed.");
+        $this->info('Reel lengths filled in: '.$retentionService->fillMissingReelLengths().'.');
 
         return self::SUCCESS;
     }
