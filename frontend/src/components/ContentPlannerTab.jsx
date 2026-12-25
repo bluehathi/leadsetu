@@ -1441,6 +1441,9 @@ export default function ContentPlannerTab({
                                                 <span className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">👁️ {(item.views_count || 0).toLocaleString()}</span>
                                                 <span className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">👍 {(item.likes_count || 0).toLocaleString()}</span>
                                                 <span className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">💬 {(item.comments_count || 0).toLocaleString()}</span>
+                                                {item.reposts_count != null && (
+                                                    <span title="Reposts" className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">🔁 {item.reposts_count.toLocaleString()}</span>
+                                                )}
                                             </div>
                                         )}
                                         {item.youtube_video_id && (

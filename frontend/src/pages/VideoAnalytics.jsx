@@ -161,6 +161,9 @@ export default function VideoAnalytics() {
                     <div className="mt-1 text-2xl font-bold">
                         {isIg ? `${(metrics.saved || 0).toLocaleString()} / ${(metrics.shares || 0).toLocaleString()}` : metrics.views_per_day.toLocaleString()}
                     </div>
+                    {isIg && (
+                        <div className="text-xs text-gray-400">Reposts: {metrics.reposts?.toLocaleString() ?? '—'}</div>
+                    )}
                 </div>
                 <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                     <div className="text-xs text-gray-500">SEO / Metadata Score</div>
