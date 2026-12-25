@@ -53,9 +53,6 @@ export default function VideoAnalytics() {
     if (isError || !data) {
         return (
             <div className="space-y-4">
-                <Link to={`/social/accounts/${id}/analytics`} className="text-sm text-indigo-600 hover:underline">
-                    ← Back to Channel Analytics
-                </Link>
                 <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                     {error?.response?.data?.message || 'Unable to load video analytics.'}
                 </div>
@@ -112,7 +109,7 @@ export default function VideoAnalytics() {
                         to={`/social/accounts/${id}/analytics`}
                         className="btn btn-sm btn-secondary"
                     >
-                        ← Channel Analytics
+                        Channel analytics
                     </Link>
                     {video.url && (
                         <a

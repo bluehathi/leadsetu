@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import ReelWatchTable from '../components/ReelWatchTable';
@@ -6,6 +6,7 @@ import { socialApi } from '../api/social';
 import YouTubeDeepAnalytics from '../components/YouTubeDeepAnalytics';
 import Icon from '../components/icons';
 import { PlatformTag } from '../components/studio';
+import { useKeptState } from '../hooks/useKeptState';
 
 function platformBadge(platform) {
     if (platform === 'youtube') return 'bg-red-100 text-red-700';
@@ -25,10 +26,10 @@ function formatDuration(seconds) {
 export default function ChannelAnalytics() {
     const { id } = useParams();
     const qc = useQueryClient();
-    const [search, setSearch] = useState('');
-    const [typeFilter, setTypeFilter] = useState('all');
-    const [sortBy, setSortBy] = useState('newest');
-    const [page, setPage] = useState(1);
+    const [search, setSearch] = useKeptState(`channel-${id}-search`, '');
+    const [typeFilter, setTypeFilter] = useKeptState(`channel-${id}-type`, 'all');
+    const [sortBy, setSortBy] = useKeptState(`channel-${id}-sort`, 'newest');
+    const [page, setPage] = useKeptState(`channel-${id}-page`, 1);
     const pageSize = 20;
 
     const { data, isLoading, isError, error } = useQuery({
@@ -71,9 +72,6 @@ export default function ChannelAnalytics() {
     if (isError || !data) {
         return (
             <div className="space-y-4">
-                <Link to="/social" className="text-sm text-indigo-600 hover:underline">
-                    ← Back to Growth Studio
-                </Link>
                 <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                     {error?.response?.data?.message || 'Unable to load channel analytics.'}
                 </div>
@@ -123,12 +121,6 @@ export default function ChannelAnalytics() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <Link
-                        to="/social"
-                        className="btn btn-sm btn-secondary"
-                    >
-                        ← Growth Studio
-                    </Link>
                     {meta?.channel_url && (
                         <a
                             href={meta.channel_url}
@@ -213,8 +205,6 @@ export default function ChannelAnalytics() {
                             <Link
                                 key={item.id}
                                 to={`/social/accounts/${id}/videos/${item.id}/analytics`}
-                                target="_blank"
-                                rel="noreferrer"
                                 className="group rounded-lg border border-gray-100 p-2.5 hover:border-indigo-200 hover:bg-indigo-50/30"
                             >
                                 {item.thumbnail_url && (
@@ -314,10 +304,8 @@ export default function ChannelAnalytics() {
                                                 )}
                                                 <Link
                                                     to={`/social/accounts/${id}/videos/${item.id}/analytics`}
-                                                    target="_blank"
-                                                    rel="noreferrer"
                                                     className="line-clamp-2 font-medium text-indigo-700 hover:underline"
-                                                    title="Open video analytics in a new tab"
+                                                    title="Open video analytics"
                                                 >
                                                     {item.title}
                                                 </Link>

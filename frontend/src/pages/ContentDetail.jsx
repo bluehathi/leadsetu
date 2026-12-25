@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { socialApi } from '../api/social';
 import ContentViewBody from '../components/ContentViewBody';
 import { useMe } from '../hooks/useMe';
@@ -55,9 +55,6 @@ export default function ContentDetail() {
     if (isError || !item) {
         return (
             <div className="space-y-4">
-                <Link to="/social?tab=content" className="text-sm text-indigo-600 hover:underline">
-                    ← Back to Content Planner
-                </Link>
                 <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                     {error?.response?.data?.message || 'Content planner item not found.'}
                 </div>
@@ -67,10 +64,7 @@ export default function ContentDetail() {
 
     return (
         <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <Link to="/social?tab=content" className="text-sm font-medium text-indigo-600 hover:underline">
-                    ← Back to Content Planner
-                </Link>
+            <div className="flex flex-wrap items-center justify-end gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                     {canManage && (
                         <>

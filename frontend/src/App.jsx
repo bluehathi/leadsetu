@@ -70,11 +70,13 @@ export default function App() {
                 <Route path="/prospect-lists" element={<ProspectLists />} />
                 <Route path="/campaigns" element={<Campaigns />} />
                 <Route path="/campaigns/:id" element={<CampaignDetail />} />
-                <Route path="/social" element={<SocialStudio />} />
-                <Route path="/social/contents/:id" element={<ContentDetail />} />
-                <Route path="/social/brands/:id/analytics" element={<BrandAnalytics />} />
-                <Route path="/social/accounts/:id/analytics" element={<ChannelAnalytics />} />
-                <Route path="/social/accounts/:id/videos/:videoId/analytics" element={<VideoAnalytics />} />
+                {/* These open inside the studio, over the list they came from. */}
+                <Route path="/social" element={<SocialStudio />}>
+                    <Route path="contents/:id" element={<ContentDetail />} />
+                    <Route path="brands/:id/analytics" element={<BrandAnalytics />} />
+                    <Route path="accounts/:id/analytics" element={<ChannelAnalytics />} />
+                    <Route path="accounts/:id/videos/:videoId/analytics" element={<VideoAnalytics />} />
+                </Route>
                 <Route path="/business" element={<BusinessSettings />} />
                 <Route path="/items" element={<Items />} />
                 <Route path="/quotes" element={<DocumentList kind="quote" />} />

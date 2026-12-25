@@ -29,9 +29,6 @@ export default function BrandAnalytics() {
     if (isError || !data) {
         return (
             <div className="space-y-4">
-                <Link to="/social" className="text-sm text-indigo-600 hover:underline">
-                    ← Back to Growth Studio
-                </Link>
                 <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                     {error?.response?.data?.message || 'Unable to load brand analytics.'}
                 </div>
@@ -57,12 +54,6 @@ export default function BrandAnalytics() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <Link
-                        to="/social"
-                        className="btn btn-sm btn-secondary"
-                    >
-                        ← Growth Studio
-                    </Link>
                     <button
                         onClick={() => refreshMut.mutate()}
                         disabled={refreshMut.isPending}
@@ -99,8 +90,6 @@ export default function BrandAnalytics() {
                         <Link
                             key={ch.account.id}
                             to={`/social/accounts/${ch.account.id}/analytics`}
-                            target="_blank"
-                            rel="noreferrer"
                             className="rounded-xl border border-gray-200 p-4 hover:border-indigo-300 hover:bg-indigo-50/20"
                         >
                             <div className="flex items-center justify-between gap-2">
@@ -136,8 +125,6 @@ export default function BrandAnalytics() {
                             <Link
                                 key={`${item.account_id}-${item.id}`}
                                 to={`/social/accounts/${item.account_id}/videos/${item.id}/analytics`}
-                                target="_blank"
-                                rel="noreferrer"
                                 className="rounded-xl border border-gray-100 p-3 hover:border-indigo-200 hover:bg-indigo-50/20"
                             >
                                 <div className="mb-2 flex items-center justify-between gap-2">

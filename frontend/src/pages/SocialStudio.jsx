@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Suspense, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useOutlet, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 import ContentPlannerTab from '../components/ContentPlannerTab';
@@ -7,6 +7,7 @@ import StoriesTab from '../components/StoriesTab';
 import GoogleDriveTab from '../components/GoogleDriveTab';
 import BestTimesHeatmap from '../components/BestTimesHeatmap';
 import { useMe } from '../hooks/useMe';
+import { useStudioScroll } from '../hooks/useStudioScroll';
 import Icon, { PLATFORM_LABELS, PlatformIcon } from '../components/icons';
 import { Avatar, Badge, EmptyState, IconButton, Notice, PlatformTag, Stat, scoreTone } from '../components/studio';
 
@@ -90,9 +91,22 @@ export default function SocialStudio() {
     const { can } = useMe();
     const qc = useQueryClient();
     const [searchParams, setSearchParams] = useSearchParams();
-    const [tab, setTabState] = useState(searchParams.get('tab') || 'accounts');
+    const navigate = useNavigate();
+    const location = useLocation();
+    // A post or an analytics page opened from the studio. The section stays mounted underneath,
+    // so its filters, page and open drawers are still there on the way back.
+    const detail = useOutlet();
+    useStudioScroll();
+    const [tab, setTabState] = useState(
+        searchParams.get('tab') || (location.pathname.startsWith('/social/contents/') ? 'content' : 'accounts')
+    );
+    const goBack = () => (location.key === 'default' ? navigate(`/social?tab=${tab}`) : navigate(-1));
     const setTab = (nextTab) => {
         setTabState(nextTab);
+        if (detail) {
+            navigate(`/social?tab=${nextTab}`);
+            return;
+        }
         const next = new URLSearchParams(searchParams);
         next.set('tab', nextTab);
         setSearchParams(next, { replace: true });
@@ -493,7 +507,7 @@ export default function SocialStudio() {
 
     return (
         <div className="lg:flex">
-            <aside className="flex flex-col border-b border-gray-200 bg-white lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r">
+            <aside className={`${detail ? 'hidden lg:flex' : 'flex'} flex-col border-b border-gray-200 bg-white lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r`}>
                 <div className="min-h-0 flex-1 space-y-4 px-3 py-4 lg:overflow-y-auto">
                     <h1 className="px-2.5 text-lg font-semibold text-gray-900">Growth Studio</h1>
                     {brands.length > 0 && (
@@ -588,7 +602,17 @@ export default function SocialStudio() {
                 </div>
             </aside>
 
-            <div className={`min-w-0 flex-1 ${tab === 'content' ? '' : 'space-y-5 p-4 lg:px-7 lg:py-6'}`}>
+            {detail && (
+                <div className="min-w-0 flex-1 p-4 lg:px-7 lg:py-5">
+                    <button type="button" onClick={goBack} className="btn btn-sm btn-ghost -ml-2.5 mb-3">
+                        <Icon name="chevronLeft" />Back
+                    </button>
+                    <Suspense fallback={<p className="text-sm text-gray-500">Loading…</p>}>
+                        <div key={location.pathname}>{detail}</div>
+                    </Suspense>
+                </div>
+            )}
+            <div className={`min-w-0 flex-1 ${tab === 'content' ? '' : 'space-y-5 p-4 lg:px-7 lg:py-6'} ${detail ? 'hidden' : ''}`}>
             {(connectedNotice || oauthError) && (
                 <div className={`space-y-2 ${tab === 'content' ? 'p-4' : ''}`}>
                     {connectedNotice && <Notice tone="success">Successfully connected {connectedNotice} account(s) for auto-sync.</Notice>}
@@ -675,7 +699,7 @@ export default function SocialStudio() {
                                                     {b?.made_for_kids && <Badge tone="warning">Made for Kids</Badge>}
                                                     {b && can('manage_social_accounts') && (
                                                         <span className="ml-auto flex items-center gap-0.5">
-                                                            <Link to={`/social/brands/${b.id}/analytics`} target="_blank" rel="noreferrer" className="btn btn-sm btn-ghost">
+                                                            <Link to={`/social/brands/${b.id}/analytics`} className="btn btn-sm btn-ghost">
                                                                 <Icon name="chart" />Brand analytics
                                                             </Link>
                                                             <IconButton
@@ -708,10 +732,8 @@ export default function SocialStudio() {
                                                             <div className="min-w-0">
                                                                 <Link
                                                                     to={`/social/accounts/${acc.id}/analytics`}
-                                                                    target="_blank"
-                                                                    rel="noreferrer"
                                                                     className="block font-medium text-gray-900 hover:text-indigo-700"
-                                                                    title="Open channel analytics in a new tab"
+                                                                    title="Open channel analytics"
                                                                 >
                                                                     {acc.account_name}
                                                                 </Link>
@@ -757,7 +779,7 @@ export default function SocialStudio() {
                                                             {can('manage_social_accounts') && needsReconnect && (
                                                                 <button type="button" onClick={() => startOAuth(acc.platform)} className="btn btn-sm btn-primary mr-1">Reconnect</button>
                                                             )}
-                                                            <Link to={`/social/accounts/${acc.id}/analytics`} target="_blank" rel="noreferrer" title="Analytics" aria-label={`Analytics for ${acc.account_name}`} className="btn btn-icon btn-ghost">
+                                                            <Link to={`/social/accounts/${acc.id}/analytics`} title="Analytics" aria-label={`Analytics for ${acc.account_name}`} className="btn btn-icon btn-ghost">
                                                                 <Icon name="chart" />
                                                             </Link>
                                                             {can('manage_social_accounts') && (
