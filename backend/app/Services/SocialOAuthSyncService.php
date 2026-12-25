@@ -860,40 +860,84 @@ class SocialOAuthSyncService
     }
 
     /**
-     * Reposts, saves and shares for Instagram posts. A count is null when Instagram does not return it,
-     * for example because the owner hides it. A failure here must not stop the main sync.
+     * Reposts, saves and shares for the newest Instagram posts, read from insights. A count is null when
+     * Instagram does not return it. A failure here must not stop the main sync.
      *
      * @return array<string, array{reposts: ?int, saves: ?int, shares: ?int}> keyed by media ID
      */
-    protected function instagramShareCounts(SocialAccount $account, array $mediaIds): array
+    protected function instagramShareCounts(SocialAccount $account, int $postCount): array
     {
         $version = config('services.instagram.graph_version', 'v21.0');
+        $metrics = 'reposts,saved,shares';
         $counts = [];
-        foreach (array_chunk(array_values(array_unique(array_filter($mediaIds))), 50) as $ids) {
-            try {
-                $resp = Http::timeout(30)->get("https://graph.facebook.com/{$version}/", [
-                    'ids' => implode(',', $ids),
-                    'fields' => 'reposts_count,saved_count,shares_count',
-                    'access_token' => $account->access_token,
-                ]);
-            } catch (\Illuminate\Http\Client\ConnectionException) {
+        $after = null;
+        while (count($counts) < $postCount) {
+            $resp = $this->instagramInsightsRequest($account, "https://graph.facebook.com/{$version}/{$account->external_id}/media", array_filter([
+                'fields' => "id,insights.metric({$metrics})",
+                'limit' => min(50, $postCount - count($counts)),
+                'after' => $after,
+            ]));
+            if (! $resp && $metrics === 'reposts,saved,shares') {
+                // One rejected metric fails the whole request, so do not lose saves and shares over reposts.
+                $metrics = 'saved,shares';
                 continue;
             }
-            if ($resp->failed()) {
-                \Illuminate\Support\Facades\Log::warning("Instagram did not return reposts for account #{$account->id}: ".$resp->json('error.message'));
-                continue;
-            }
-            foreach ($ids as $id) {
-                $post = $resp->json()[$id] ?? [];
-                $counts[$id] = [
-                    'reposts' => isset($post['reposts_count']) ? (int) $post['reposts_count'] : null,
-                    'saves' => isset($post['saved_count']) ? (int) $post['saved_count'] : null,
-                    'shares' => isset($post['shares_count']) ? (int) $post['shares_count'] : null,
+            $posts = $resp?->json('data') ?: [];
+            foreach ($posts as $post) {
+                $values = $this->insightValues($post['insights']['data'] ?? []);
+                $counts[$post['id']] = [
+                    'reposts' => $values['reposts'] ?? null,
+                    'saves' => $values['saved'] ?? null,
+                    'shares' => $values['shares'] ?? null,
                 ];
+            }
+            $after = $resp?->json('paging.cursors.after');
+            if (! $posts || ! $after || ! $resp->json('paging.next')) {
+                break;
             }
         }
 
         return $counts;
+    }
+
+    /** Reposts of one Instagram post, asked for alone so a rejection cannot affect the other insights. */
+    protected function instagramReposts(SocialAccount $account, string $mediaId): ?int
+    {
+        $version = config('services.instagram.graph_version', 'v21.0');
+        $resp = $this->instagramInsightsRequest($account, "https://graph.facebook.com/{$version}/{$mediaId}/insights", ['metric' => 'reposts']);
+
+        return $this->insightValues($resp?->json('data') ?: [])['reposts'] ?? null;
+    }
+
+    /** Null, with a logged warning, when Instagram rejects the request or cannot be reached. */
+    protected function instagramInsightsRequest(SocialAccount $account, string $url, array $params): ?\Illuminate\Http\Client\Response
+    {
+        try {
+            $resp = Http::timeout(30)->get($url, $params + ['access_token' => $account->access_token]);
+            if ($resp->successful()) {
+                return $resp;
+            }
+            $error = $resp->json('error.message') ?: "HTTP {$resp->status()}";
+        } catch (\Illuminate\Http\Client\ConnectionException) {
+            $error = 'connection failed';
+        }
+        \Illuminate\Support\Facades\Log::warning("Instagram did not return share counts for account #{$account->id}: {$error}", array_intersect_key($params, ['fields' => 1, 'metric' => 1]));
+
+        return null;
+    }
+
+    /** @return array<string, int> metric name to value, leaving out metrics without a value */
+    protected function insightValues(array $metrics): array
+    {
+        $values = [];
+        foreach ($metrics as $metric) {
+            $value = $metric['values'][0]['value'] ?? ($metric['total_value']['value'] ?? null);
+            if (isset($metric['name']) && is_numeric($value)) {
+                $values[$metric['name']] = (int) $value;
+            }
+        }
+
+        return $values;
     }
 
     /** The same counts as SocialContent columns, leaving out unknown ones so they never erase a known value. */
@@ -934,7 +978,7 @@ class SocialOAuthSyncService
         }
 
         $base['source'] = 'live';
-        $shareCounts = $this->instagramShareCounts($account, array_column($mediaResp->json('data', []), 'id'));
+        $shareCounts = $this->instagramShareCounts($account, count($mediaResp->json('data', [])));
         $items = [];
         foreach ($mediaResp->json('data', []) as $post) {
             $likes = (int) ($post['like_count'] ?? 0);
@@ -1451,7 +1495,7 @@ class SocialOAuthSyncService
                 'reach' => $insights['reach'],
                 'plays' => $insights['views'] ?: $insights['plays'],
                 'saved' => $insights['saved'],
-                'reposts' => $this->instagramShareCounts($account, [$post['id']])[$post['id']]['reposts'] ?? null,
+                'reposts' => $this->instagramReposts($account, $post['id']),
                 'shares' => $insights['shares'],
                 'likes' => $likes,
                 'comments' => $commentsCount,
@@ -1830,7 +1874,7 @@ class SocialOAuthSyncService
         }
 
         $allPosts = array_slice($allPosts, 0, $limit);
-        $shareCounts = $this->instagramShareCounts($account, array_column($allPosts, 'id'));
+        $shareCounts = $this->instagramShareCounts($account, count($allPosts));
         $growth = app(SocialGrowthService::class);
         $linked = 0;
         $imported = 0;
