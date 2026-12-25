@@ -9,9 +9,12 @@ const PRODUCTION_STAGES = [
     { id: 'video', label: '🎬 Video', badge: 'bg-blue-100 text-blue-800' },
     { id: 'thumbnail', label: '🖼️ Thumbnail', badge: 'bg-amber-100 text-amber-800' },
     { id: 'ready', label: '✅ Ready', badge: 'bg-green-100 text-green-800' },
+    { id: 'published', label: '🚀 Published', badge: 'bg-emerald-100 text-emerald-800' },
     { id: 'hold', label: '⏸️ Hold', badge: 'bg-yellow-100 text-yellow-800' },
     { id: 'dropped', label: '🗑️ Dropped', badge: 'bg-red-100 text-red-700' },
 ];
+
+const fmtMetric = (val) => (val === null || val === undefined ? 'not available' : Number(val).toLocaleString());
 
 const stageMeta = (stage) => PRODUCTION_STAGES.find((s) => s.id === stage) || PRODUCTION_STAGES[0];
 
@@ -38,6 +41,8 @@ export default function StoriesTab({
     const [stageFilter, setStageFilter] = useState('all');
     const [seriesFilter, setSeriesFilter] = useState('');
     const [labelFilter, setLabelFilter] = useState('');
+    const [missingPlatformFilter, setMissingPlatformFilter] = useState('');
+    const [sortBy, setSortBy] = useState('newest');
     const [search, setSearch] = useState('');
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [activeStoryId, setActiveStoryId] = useState(null);
@@ -65,11 +70,15 @@ export default function StoriesTab({
 
     const filteredStories = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return stories.filter((s) => {
+        const list = stories.filter((s) => {
             if (brandFilter && String(s.social_brand_id) !== String(brandFilter)) return false;
             if (stageFilter !== 'all' && (s.production_stage || 'script') !== stageFilter) return false;
             if (seriesFilter && s.series !== seriesFilter) return false;
             if (labelFilter && !(s.labels || []).includes(labelFilter)) return false;
+            if (missingPlatformFilter) {
+                if ((s.production_stage || '') !== 'published') return false;
+                if ((s.platforms_live || []).includes(missingPlatformFilter)) return false;
+            }
             if (
                 q &&
                 !`${s.title} ${s.series || ''} ${(s.labels || []).join(' ')} ${s.notes || ''} ${s.brand?.name || ''}`
@@ -80,25 +89,29 @@ export default function StoriesTab({
             }
             return true;
         });
-    }, [stories, brandFilter, stageFilter, seriesFilter, labelFilter, search]);
+        if (sortBy === 'total_views') {
+            return [...list].sort((a, b) => (b.total_views ?? -1) - (a.total_views ?? -1));
+        }
+        return list;
+    }, [stories, brandFilter, stageFilter, seriesFilter, labelFilter, missingPlatformFilter, sortBy, search]);
 
     const formatPlatformChip = (story, platform) => {
         const short = platform === 'instagram' ? 'IG' : platform === 'facebook' ? 'FB' : 'YT';
-        const posts = (story.posts || []).filter((p) => p.platform === platform);
-        if (posts.length === 0) {
-            return { text: `${short}: not planned`, cls: 'bg-gray-100 text-gray-500' };
+        const st = story.platform_statuses?.[platform];
+        if (st === 'live') return { text: `${short}: live`, cls: 'bg-green-50 text-green-700' };
+        if (st === 'failed') return { text: `${short}: failed`, cls: 'bg-red-50 text-red-700' };
+        if (st === 'scheduled') {
+            const p = (story.posts || []).find((x) => x.platform === platform && x.status === 'scheduled');
+            if (p?.scheduled_at) {
+                const t = new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, timeStyle: 'short' }).format(
+                    new Date(p.scheduled_at)
+                );
+                return { text: `${short}: scheduled ${t}`, cls: 'bg-blue-50 text-blue-700' };
+            }
+            return { text: `${short}: scheduled`, cls: 'bg-blue-50 text-blue-700' };
         }
-        const p = posts[posts.length - 1];
-        if (p.status === 'scheduled' && p.scheduled_at) {
-            const t = new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, timeStyle: 'short' }).format(
-                new Date(p.scheduled_at)
-            );
-            return { text: `${short}: scheduled ${t}`, cls: 'bg-blue-50 text-blue-700' };
-        }
-        if (p.status === 'published') {
-            return { text: `${short}: published`, cls: 'bg-green-50 text-green-700' };
-        }
-        return { text: `${short}: ${p.status}`, cls: platformBadge(platform) };
+        if (st === 'draft') return { text: `${short}: draft`, cls: platformBadge(platform) };
+        return { text: `${short}: not posted`, cls: 'bg-gray-100 text-gray-500' };
     };
 
     return (
@@ -150,6 +163,24 @@ export default function StoriesTab({
                                 ))}
                             </select>
                         )}
+                        <select
+                            value={missingPlatformFilter}
+                            onChange={(e) => setMissingPlatformFilter(e.target.value)}
+                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700"
+                        >
+                            <option value="">Published missing on…</option>
+                            <option value="instagram">Missing on Instagram</option>
+                            <option value="facebook">Missing on Facebook</option>
+                            <option value="youtube">Missing on YouTube</option>
+                        </select>
+                        <select
+                            value={sortBy}
+                            onChange={(e) => setSortBy(e.target.value)}
+                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700"
+                        >
+                            <option value="newest">Sort: Newest</option>
+                            <option value="total_views">Sort: Most Views</option>
+                        </select>
                     </div>
                     {canManage && (
                         <button
@@ -245,6 +276,13 @@ export default function StoriesTab({
                                 <p className="mt-1 line-clamp-2 text-xs text-gray-500">
                                     {story.notes}
                                 </p>
+                            )}
+
+                            {(story.platforms_live?.length > 0 || story.total_views !== null || story.total_likes !== null) && (
+                                <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-gray-600">
+                                    <span>Views: <strong>{fmtMetric(story.total_views)}</strong></span>
+                                    <span>Likes: <strong>{fmtMetric(story.total_likes)}</strong></span>
+                                </div>
                             )}
 
                             <div className="mt-3 flex flex-wrap items-center gap-1.5">

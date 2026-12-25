@@ -62,9 +62,9 @@ class SocialStoryService
             return;
         }
 
-        if ($story->production_stage !== 'ready') {
+        if (! in_array($story->production_stage, ['ready', 'published'], true)) {
             throw new InvalidArgumentException(
-                "Only posts whose story is in the 'ready' stage can be {$action} (story '{$story->title}' is currently '{$story->production_stage}')."
+                "Only posts whose story is in the 'ready' or 'published' stage can be {$action} (story '{$story->title}' is currently '{$story->production_stage}')."
             );
         }
     }
@@ -96,11 +96,106 @@ class SocialStoryService
     }
 
     /**
+     * Automatically move a story to 'published' when any linked post goes live.
+     * Includes trial reels. Does NOT auto-move stories in 'dropped'.
+     */
+    public function markPublishedIfLive(SocialContent $post): void
+    {
+        if (! $post->story_id) {
+            return;
+        }
+        if ($post->status !== 'published' && ! $post->isLive()) {
+            return;
+        }
+
+        $story = SocialStory::withoutGlobalScopes()->find($post->story_id);
+        if (! $story || $story->production_stage === 'dropped' || $story->production_stage === 'published') {
+            return;
+        }
+
+        $story->forceFill(['production_stage' => 'published'])->save();
+    }
+
+    /**
+     * Link existing posts to a story with brand check, force flag, and undo log.
+     *
+     * @return array{linked: array, skipped: array, run_id: string}
+     */
+    public function linkPosts(SocialStory $story, array $postIds, bool $force = false, string $source = 'manual'): array
+    {
+        $runId = $source . '-' . now()->format('YmdHis') . '-' . substr(uniqid('', true), -6);
+        $linked = [];
+        $skipped = [];
+
+        DB::transaction(function () use ($story, $postIds, $force, $source, $runId, &$linked, &$skipped) {
+            foreach (array_unique(array_map('intval', $postIds)) as $postId) {
+                $post = SocialContent::with('account:id,social_brand_id,platform,account_name')->find($postId);
+                if (! $post) {
+                    throw new InvalidArgumentException("Post #{$postId} was not found in this workspace.");
+                }
+                if (! $post->account || (int) $post->account->social_brand_id !== (int) $story->social_brand_id) {
+                    throw new InvalidArgumentException("Post #{$postId} belongs to a different brand and cannot be linked to story #{$story->id}.");
+                }
+                if ($post->story_id && (int) $post->story_id === (int) $story->id) {
+                    $skipped[] = ['post_id' => $post->id, 'reason' => 'already_linked_to_this_story'];
+                    continue;
+                }
+                if ($post->story_id && ! $force) {
+                    throw new InvalidArgumentException("Post #{$postId} is already linked to story #{$post->story_id}. Pass force=true to move it.");
+                }
+
+                $prevStoryId = $post->story_id;
+                \App\Models\SocialStoryLinkLog::create([
+                    'run_id' => $runId,
+                    'social_story_id' => $story->id,
+                    'social_content_id' => $post->id,
+                    'previous_story_id' => $prevStoryId,
+                    'match_confidence' => 'MANUAL',
+                    'match_reason' => $force && $prevStoryId ? "forced_move_from_{$prevStoryId}" : 'manual_link',
+                    'source' => $source,
+                ]);
+
+                $post->forceFill(['story_id' => $story->id])->save();
+                $this->markPublishedIfLive($post);
+                $linked[] = $post->id;
+            }
+        });
+
+        return ['run_id' => $runId, 'linked' => $linked, 'skipped' => $skipped];
+    }
+
+    /**
+     * Unlink a post from its story (records undo log). Never modifies platform status/title/date.
+     */
+    public function unlinkPost(SocialContent $post, string $source = 'manual'): array
+    {
+        $prevStoryId = $post->story_id;
+        if (! $prevStoryId) {
+            return ['post_id' => $post->id, 'previous_story_id' => null, 'unlinked' => false];
+        }
+
+        $runId = $source . '-unlink-' . now()->format('YmdHis') . '-' . substr(uniqid('', true), -6);
+        \App\Models\SocialStoryLinkLog::create([
+            'run_id' => $runId,
+            'social_story_id' => null,
+            'social_content_id' => $post->id,
+            'previous_story_id' => $prevStoryId,
+            'match_confidence' => 'MANUAL',
+            'match_reason' => 'manual_unlink',
+            'source' => $source,
+        ]);
+
+        $post->forceFill(['story_id' => null])->save();
+
+        return ['run_id' => $runId, 'post_id' => $post->id, 'previous_story_id' => $prevStoryId, 'unlinked' => true];
+    }
+
+    /**
      * Return scheduled posts belonging to a story (used to warn when moving a story away from 'ready').
      */
     public function scheduledPostsWarning(SocialStory $story, string $previousStage, string $newStage): ?array
     {
-        if ($previousStage !== 'ready' || $newStage === 'ready') {
+        if ($previousStage !== 'ready' || in_array($newStage, ['ready', 'published'], true)) {
             return null;
         }
 
@@ -310,7 +405,32 @@ class SocialStoryService
         $inspection ??= $this->stageService->inspectStory($story);
         $posts = $story->relationLoaded('posts')
             ? $story->posts
-            : $story->posts()->with('account:id,platform,account_name,handle')->get();
+            : $story->posts()->with('account:id,platform,account_name,handle,analytics_synced_at,last_synced_at')->get();
+
+        $viewsValues = $posts->map(fn (SocialContent $p) => $p->views_count)->filter(fn ($v) => $v !== null);
+        $likesValues = $posts->map(fn (SocialContent $p) => $p->likes_count)->filter(fn ($v) => $v !== null);
+        $totalViews = $viewsValues->isEmpty() ? null : (int) $viewsValues->sum();
+        $totalLikes = $likesValues->isEmpty() ? null : (int) $likesValues->sum();
+
+        $platformsLive = $posts
+            ->filter(fn (SocialContent $p) => $p->status === 'published' || $p->isLive())
+            ->pluck('platform')
+            ->unique()
+            ->values()
+            ->all();
+
+        $platformStatuses = [];
+        foreach (['instagram', 'facebook', 'youtube'] as $plat) {
+            $platPosts = $posts->where('platform', $plat);
+            $status = match (true) {
+                $platPosts->isEmpty() => 'not_posted',
+                $platPosts->contains(fn (SocialContent $p) => $p->status === 'published' || $p->isLive()) => 'live',
+                $platPosts->contains(fn (SocialContent $p) => $p->publish_state === 'failed' || ! empty($p->publish_error)) => 'failed',
+                $platPosts->contains(fn (SocialContent $p) => $p->status === 'scheduled') => 'scheduled',
+                default => 'draft',
+            };
+            $platformStatuses[$plat] = $status;
+        }
 
         $arr = [
             'id' => $story->id,
@@ -327,6 +447,10 @@ class SocialStoryService
             'notes' => $story->notes,
             'series' => $story->series,
             'labels' => array_values($story->labels ?? []),
+            'total_views' => $totalViews,
+            'total_likes' => $totalLikes,
+            'platforms_live' => $platformsLive,
+            'platform_statuses' => $platformStatuses,
             'posts_count' => $posts->count(),
             'posts' => $posts->map(fn (SocialContent $p) => [
                 'id' => $p->id,
@@ -338,6 +462,8 @@ class SocialStoryService
                 'content_type' => $p->content_type,
                 'title' => $p->title,
                 'status' => $p->status,
+                'publish_state' => $p->publish_state,
+                'publish_error' => $p->publish_error,
                 'scheduled_at' => $p->scheduled_at?->toIso8601String(),
                 'published_at' => $p->published_at?->toIso8601String(),
                 'published_url' => $p->published_url,
@@ -346,6 +472,17 @@ class SocialStoryService
                 'drive_thumbnail_file_id' => $p->drive_thumbnail_file_id,
                 'is_trial_reel' => (bool) $p->is_trial_reel,
                 'seo_score' => $p->seo_score,
+                'views' => $p->views_count,
+                'likes' => $p->likes_count,
+                'comments' => $p->comments_count,
+                'shares' => $p->shares_count,
+                'saves' => $p->saves_count,
+                'reposts' => $p->reposts_count,
+                'last_synced_at' => ($p->relationLoaded('account') && $p->account?->analytics_synced_at)
+                    ? $p->account->analytics_synced_at->toIso8601String()
+                    : ($p->relationLoaded('account') && $p->account?->last_synced_at
+                        ? $p->account->last_synced_at->toIso8601String()
+                        : null),
             ])->values()->all(),
             'created_at' => $story->created_at?->toIso8601String(),
             'updated_at' => $story->updated_at?->toIso8601String(),

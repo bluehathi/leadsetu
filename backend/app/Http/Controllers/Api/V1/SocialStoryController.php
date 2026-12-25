@@ -39,7 +39,7 @@ class SocialStoryController extends Controller implements HasMiddleware
         $query = SocialStory::query()
             ->with([
                 'brand:id,name',
-                'posts' => fn ($q) => $q->with('account:id,platform,account_name,handle')->orderBy('id'),
+                'posts' => fn ($q) => $q->with('account:id,platform,account_name,handle,analytics_synced_at,last_synced_at')->orderBy('id'),
             ]);
 
         if ($brandId = $request->query('brand_id') ?: $request->query('social_brand_id')) {
@@ -54,6 +54,10 @@ class SocialStoryController extends Controller implements HasMiddleware
         if ($label = $request->query('label')) {
             $query->whereJsonContains('labels', $label);
         }
+        if ($missingPlatform = $request->query('missing_platform')) {
+            $query->where('production_stage', 'published')
+                ->whereDoesntHave('posts', fn ($pq) => $pq->where('platform', $missingPlatform)->where('status', 'published'));
+        }
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($sub) use ($search) {
                 $sub->where('title', 'like', "%{$search}%")
@@ -66,6 +70,10 @@ class SocialStoryController extends Controller implements HasMiddleware
         $inspections = $this->stageService->inspectStories($items);
 
         $data = $items->map(fn (SocialStory $story) => $this->stories->present($story, $inspections[$story->id] ?? null));
+
+        if ($request->query('sort') === 'total_views') {
+            $data = $data->sortByDesc(fn ($s) => $s['total_views'] ?? -1)->values();
+        }
 
         return response()->json(['data' => $data]);
     }
@@ -93,7 +101,7 @@ class SocialStoryController extends Controller implements HasMiddleware
     {
         $socialStory->load([
             'brand:id,name',
-            'posts' => fn ($q) => $q->with('account:id,platform,account_name,handle')->orderBy('id'),
+            'posts' => fn ($q) => $q->with('account:id,platform,account_name,handle,analytics_synced_at,last_synced_at')->orderBy('id'),
         ]);
         $inspection = $this->stageService->inspectStory($socialStory);
 
@@ -179,5 +187,36 @@ class SocialStoryController extends Controller implements HasMiddleware
         return response()->json([
             'data' => $created,
         ], 201);
+    }
+
+    public function linkPosts(Request $request, SocialStory $socialStory): JsonResponse
+    {
+        Gate::authorize('update', $socialStory);
+
+        $validated = $request->validate([
+            'post_ids' => ['required', 'array', 'min:1', 'max:50'],
+            'post_ids.*' => ['integer'],
+            'force' => ['sometimes', 'boolean'],
+        ]);
+
+        try {
+            $result = $this->stories->linkPosts($socialStory, $validated['post_ids'], (bool) ($validated['force'] ?? false), 'ui');
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $this->audit->log('social_story_posts_linked', $socialStory, 'Linked '.count($result['linked'])." post(s) to story: {$socialStory->title}");
+
+        return response()->json(['data' => $result]);
+    }
+
+    public function unlinkPost(SocialContent $socialContent): JsonResponse
+    {
+        Gate::authorize('update', $socialContent);
+
+        $result = $this->stories->unlinkPost($socialContent, 'ui');
+        $this->audit->log('social_story_post_unlinked', $socialContent, "Unlinked post #{$socialContent->id} from story");
+
+        return response()->json(['data' => $result]);
     }
 }

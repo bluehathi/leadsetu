@@ -37,7 +37,23 @@ class ProductionStageService
      */
     public function inspectStory(SocialStory $story): array
     {
-        return $this->inspectFolder($story->drive_folder_id, $story->script_approved_at);
+        $res = $this->inspectFolder($story->drive_folder_id, $story->script_approved_at);
+        if ($this->storyHasLivePost($story)) {
+            $res['suggested_stage'] = 'published';
+        }
+
+        return $res;
+    }
+
+    protected function storyHasLivePost(SocialStory $story): bool
+    {
+        if ($story->relationLoaded('posts')) {
+            return $story->posts->contains(fn (SocialContent $p) => $p->status === 'published' || $p->isLive());
+        }
+
+        return $story->posts()
+            ->where(fn ($q) => $q->where('status', 'published')->orWhereNotNull('youtube_video_id')->orWhereNotNull('instagram_media_id'))
+            ->exists();
     }
 
     /**
@@ -122,6 +138,9 @@ class ProductionStageService
                 hasAttachedThumb: false,
                 scriptApprovedAt: $story->script_approved_at,
             );
+            if ($this->storyHasLivePost($story)) {
+                $out[$story->id]['suggested_stage'] = 'published';
+            }
         }
 
         return $out;

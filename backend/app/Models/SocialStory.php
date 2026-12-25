@@ -12,7 +12,7 @@ class SocialStory extends Model
 {
     use BelongsToWorkspace, HasFactory;
 
-    public const PRODUCTION_STAGES = ['script', 'voiceover', 'video', 'thumbnail', 'ready', 'hold', 'dropped'];
+    public const PRODUCTION_STAGES = ['script', 'voiceover', 'video', 'thumbnail', 'ready', 'published', 'hold', 'dropped'];
 
     protected $fillable = [
         'social_brand_id',
@@ -48,5 +48,10 @@ class SocialStory extends Model
     public function isReady(): bool
     {
         return $this->production_stage === 'ready';
+    }
+
+    public function isSchedulable(): bool
+    {
+        return in_array($this->production_stage, ['ready', 'published'], true);
     }
 }

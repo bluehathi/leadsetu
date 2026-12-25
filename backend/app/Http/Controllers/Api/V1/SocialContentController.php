@@ -246,6 +246,9 @@ class SocialContentController extends Controller implements HasMiddleware
         $scored = $this->growth->scoreContent($merged);
 
         $socialContent->update(array_merge($data, $scored));
+        if ($socialContent->status === 'published') {
+            $this->storyService->markPublishedIfLive($socialContent);
+        }
         $this->audit->log('social_content_updated', $socialContent, "Updated {$socialContent->platform} content: {$socialContent->title}");
 
         $arr = $socialContent->fresh()->load([

@@ -72,7 +72,7 @@ class SocialPublishService
         foreach ($due as $content) {
             if ($content->story_id) {
                 $story = \App\Models\SocialStory::withoutGlobalScopes()->find($content->story_id);
-                if ($story && $story->production_stage !== 'ready') {
+                if ($story && ! in_array($story->production_stage, ['ready', 'published'], true)) {
                     continue;
                 }
             }
@@ -213,8 +213,8 @@ class SocialPublishService
         }
         if ($current->story_id) {
             $story = \App\Models\SocialStory::withoutGlobalScopes()->find($current->story_id);
-            if ($story && $story->production_stage !== 'ready') {
-                throw PublishException::permanent("Cannot publish: story '{$story->title}' is '{$story->production_stage}', not 'ready'.");
+            if ($story && ! in_array($story->production_stage, ['ready', 'published'], true)) {
+                throw PublishException::permanent("Cannot publish: story '{$story->title}' is '{$story->production_stage}', not 'ready' or 'published'.");
             }
         }
 
@@ -233,6 +233,7 @@ class SocialPublishService
     protected function handleSuccess(SocialContent $content, bool $wasScheduled, bool $notify): void
     {
         $content->forceFill($this->clearedValues())->save();
+        app(SocialStoryService::class)->markPublishedIfLive($content);
 
         $platform = ucfirst($content->platform);
         $meta = ['social_content_id' => $content->id, 'platform' => $content->platform, 'published_url' => $content->published_url];

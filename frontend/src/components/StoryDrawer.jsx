@@ -9,9 +9,12 @@ const STAGES = [
     { id: 'video', label: '🎬 Video' },
     { id: 'thumbnail', label: '🖼️ Thumbnail' },
     { id: 'ready', label: '✅ Ready' },
+    { id: 'published', label: '🚀 Published' },
     { id: 'hold', label: '⏸️ Hold' },
     { id: 'dropped', label: '🗑️ Dropped' },
 ];
+
+const fmtMetric = (val) => (val === null || val === undefined ? 'not available' : Number(val).toLocaleString());
 
 const PLATFORM_SHORT = {
     instagram: 'IG',
@@ -68,6 +71,7 @@ export default function StoryDrawer({
     const [createPostsOpen, setCreatePostsOpen] = useState(false);
     const [selectedAccountIds, setSelectedAccountIds] = useState([]);
     const [selectedVideoId, setSelectedVideoId] = useState('');
+    const [linkPostIdInput, setLinkPostIdInput] = useState('');
 
     useEffect(() => {
         if (storyDetail) {
@@ -135,6 +139,35 @@ export default function StoryDrawer({
         onError: (err) => {
             setSuccessMsg('');
             setErrorMsg(err?.response?.data?.message || 'Could not create posts.');
+        },
+    });
+
+    const linkPostMut = useMutation({
+        mutationFn: (postId) => socialApi.linkStoryPosts(storyId, [Number(postId)], false),
+        onSuccess: () => {
+            setErrorMsg('');
+            setSuccessMsg('Post linked to story.');
+            setLinkPostIdInput('');
+            refetch();
+            onSaved?.(storyDetail);
+        },
+        onError: (err) => {
+            setSuccessMsg('');
+            setErrorMsg(err?.response?.data?.message || 'Could not link post.');
+        },
+    });
+
+    const unlinkPostMut = useMutation({
+        mutationFn: (postId) => socialApi.unlinkStoryPost(postId),
+        onSuccess: () => {
+            setErrorMsg('');
+            setSuccessMsg('Post unlinked from story.');
+            refetch();
+            onSaved?.(storyDetail);
+        },
+        onError: (err) => {
+            setSuccessMsg('');
+            setErrorMsg(err?.response?.data?.message || 'Could not unlink post.');
         },
     });
 
@@ -476,20 +509,52 @@ export default function StoryDrawer({
                                         </div>
                                     </div>
 
+                                    {/* Totals across platforms (no reach sum) */}
+                                    <div className="rounded-2xl border border-gray-200 bg-white p-4 grid grid-cols-2 gap-3 text-xs">
+                                        <div className="rounded-xl bg-gray-50 p-3">
+                                            <div className="text-[11px] font-medium text-gray-500">Total Views (all platforms)</div>
+                                            <div className="mt-0.5 text-lg font-bold text-gray-900">{fmtMetric(storyDetail.total_views)}</div>
+                                        </div>
+                                        <div className="rounded-xl bg-gray-50 p-3">
+                                            <div className="text-[11px] font-medium text-gray-500">Total Likes (all platforms)</div>
+                                            <div className="mt-0.5 text-lg font-bold text-gray-900">{fmtMetric(storyDetail.total_likes)}</div>
+                                        </div>
+                                    </div>
+
                                     {/* Posts */}
                                     <div className="rounded-2xl border border-gray-200 bg-white p-4 space-y-3">
-                                        <div className="flex items-center justify-between gap-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
                                             <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                                                 Posts ({storyDetail.posts?.length || 0})
                                             </h3>
                                             {canManage && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setCreatePostsOpen((v) => !v)}
-                                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                                                >
-                                                    {createPostsOpen ? 'Cancel' : '+ Create Posts'}
-                                                </button>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <div className="flex items-center gap-1">
+                                                        <input
+                                                            type="number"
+                                                            min="1"
+                                                            value={linkPostIdInput}
+                                                            onChange={(e) => setLinkPostIdInput(e.target.value)}
+                                                            placeholder="Post ID…"
+                                                            className="w-24 rounded-lg border border-gray-200 px-2 py-1 text-xs"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            disabled={!linkPostIdInput || linkPostMut.isPending}
+                                                            onClick={() => linkPostMut.mutate(linkPostIdInput)}
+                                                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                                        >
+                                                            Link Post
+                                                        </button>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setCreatePostsOpen((v) => !v)}
+                                                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                                                    >
+                                                        {createPostsOpen ? 'Cancel' : '+ Create Posts'}
+                                                    </button>
+                                                </div>
                                             )}
                                         </div>
 
@@ -571,44 +636,89 @@ export default function StoryDrawer({
                                                 {storyDetail.posts.map((p) => (
                                                     <div
                                                         key={p.id}
-                                                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 text-xs"
+                                                        className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2.5 text-xs space-y-1.5"
                                                     >
-                                                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${PLATFORM_BADGE[p.platform] || 'bg-gray-200 text-gray-700'}`}>
-                                                                {PLATFORM_SHORT[p.platform] || p.platform}
-                                                            </span>
-                                                            <span className="truncate font-medium text-gray-900">{p.title}</span>
-                                                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-600 border border-gray-200">
-                                                                {p.status}
-                                                            </span>
-                                                            {p.scheduled_at && (
-                                                                <span className="text-[11px] text-blue-700">
-                                                                    {new Intl.DateTimeFormat(undefined, {
-                                                                        timeZone: workspaceTz,
-                                                                        dateStyle: 'short',
-                                                                        timeStyle: 'short',
-                                                                    }).format(new Date(p.scheduled_at))}
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${PLATFORM_BADGE[p.platform] || 'bg-gray-200 text-gray-700'}`}>
+                                                                    {PLATFORM_SHORT[p.platform] || p.platform}
+                                                                </span>
+                                                                <span className="truncate font-medium text-gray-900">{p.title}</span>
+                                                                <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-600 border border-gray-200">
+                                                                    {p.status}
+                                                                </span>
+                                                                {p.is_trial_reel && (
+                                                                    <span className="rounded bg-pink-100 px-1.5 py-0.5 text-[10px] font-semibold text-pink-700">
+                                                                        Trial
+                                                                    </span>
+                                                                )}
+                                                                {p.published_url && (
+                                                                    <a
+                                                                        href={p.published_url}
+                                                                        target="_blank"
+                                                                        rel="noreferrer"
+                                                                        className="text-[11px] font-medium text-indigo-600 hover:underline"
+                                                                    >
+                                                                        Live ↗
+                                                                    </a>
+                                                                )}
+                                                                {p.scheduled_at && p.status !== 'published' && (
+                                                                    <span className="text-[11px] text-blue-700">
+                                                                        {new Intl.DateTimeFormat(undefined, {
+                                                                            timeZone: workspaceTz,
+                                                                            dateStyle: 'short',
+                                                                            timeStyle: 'short',
+                                                                        }).format(new Date(p.scheduled_at))}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="flex items-center gap-1.5">
+                                                                {onViewPost && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => onViewPost(p.id)}
+                                                                        className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-700 hover:bg-gray-100"
+                                                                    >
+                                                                        View
+                                                                    </button>
+                                                                )}
+                                                                {canManage && onEditPost && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => onEditPost(p.id)}
+                                                                        className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-700 hover:bg-gray-100"
+                                                                    >
+                                                                        Edit
+                                                                    </button>
+                                                                )}
+                                                                {canManage && (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={unlinkPostMut.isPending}
+                                                                        onClick={() => unlinkPostMut.mutate(p.id)}
+                                                                        className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                                                    >
+                                                                        Unlink
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-500">
+                                                            <span>Views: <strong className="text-gray-700">{fmtMetric(p.views)}</strong></span>
+                                                            <span>Likes: <strong className="text-gray-700">{fmtMetric(p.likes)}</strong></span>
+                                                            <span>Comments: <strong className="text-gray-700">{fmtMetric(p.comments)}</strong></span>
+                                                            <span>Shares: <strong className="text-gray-700">{fmtMetric(p.shares)}</strong></span>
+                                                            <span>Saves: <strong className="text-gray-700">{fmtMetric(p.saves)}</strong></span>
+                                                            <span>Reposts: <strong className="text-gray-700">{fmtMetric(p.reposts)}</strong></span>
+                                                            {p.published_at && (
+                                                                <span>
+                                                                    Published: {new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, dateStyle: 'short' }).format(new Date(p.published_at))}
                                                                 </span>
                                                             )}
-                                                        </div>
-                                                        <div className="flex items-center gap-1.5">
-                                                            {onViewPost && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onViewPost(p.id)}
-                                                                    className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-700 hover:bg-gray-100"
-                                                                >
-                                                                    View
-                                                                </button>
-                                                            )}
-                                                            {canManage && onEditPost && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onEditPost(p.id)}
-                                                                    className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-700 hover:bg-gray-100"
-                                                                >
-                                                                    Edit
-                                                                </button>
+                                                            {p.last_synced_at && (
+                                                                <span>
+                                                                    Synced: {new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, dateStyle: 'short', timeStyle: 'short' }).format(new Date(p.last_synced_at))}
+                                                                </span>
                                                             )}
                                                         </div>
                                                     </div>

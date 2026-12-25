@@ -101,6 +101,8 @@ Route::prefix('v1')->group(function () {
         Route::post('social/accounts/{social_account}/videos/{videoId}/comments/reply', [V1\SocialAccountController::class, 'replyToComment']);
         Route::apiResource('social/accounts', V1\SocialAccountController::class)->parameters(['accounts' => 'social_account']);
         Route::post('social/stories/{social_story}/posts', [V1\SocialStoryController::class, 'createPosts']);
+        Route::post('social/stories/{social_story}/link-posts', [V1\SocialStoryController::class, 'linkPosts']);
+        Route::delete('social/contents/{social_content}/unlink-story', [V1\SocialStoryController::class, 'unlinkPost']);
         Route::apiResource('social/stories', V1\SocialStoryController::class)->parameters(['stories' => 'social_story']);
         Route::post('social/contents/{social_content}/publish-from-drive', [V1\GoogleDriveController::class, 'publishToYouTube']);
         Route::post('social/contents/{social_content}/resolve-publish', [V1\GoogleDriveController::class, 'resolvePublish']);

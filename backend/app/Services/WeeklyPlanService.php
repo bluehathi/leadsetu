@@ -199,12 +199,12 @@ class WeeklyPlanService
             $values += array_filter($proposal->only(['content_type', 'hook', 'description', 'target_keyword']), fn ($v) => $v !== null);
             $values += $this->growth->scoreContent(array_merge($content->toArray(), $values));
         }
-        // Without media (or when linked to a story that isn't ready), it cannot be scheduled yet.
+        // Without media (or when linked to a story that isn't ready/published), it cannot be scheduled yet.
         $storyNotReady = $content->story_id
             && ($story = \App\Models\SocialStory::withoutGlobalScopes()->find($content->story_id))
-            && $story->production_stage !== 'ready';
+            && ! in_array($story->production_stage, ['ready', 'published'], true);
         if ($storyNotReady) {
-            throw new InvalidArgumentException("Story '{$story->title}' is currently '{$story->production_stage}'. Only 'ready' stories can be scheduled.");
+            throw new InvalidArgumentException("Story '{$story->title}' is currently '{$story->production_stage}'. Only 'ready' or 'published' stories can be scheduled.");
         }
         $ready = $this->hasMedia($content->fill($values));
         $content->fill(['status' => $ready ? 'scheduled' : 'draft'])->save();
