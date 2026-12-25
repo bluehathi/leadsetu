@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\AppliesResourcePolicy;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Social\OptimizeContentRequest;
 use App\Http\Requests\Social\StoreSocialContentRequest;
 use App\Http\Requests\Social\UpdateSocialContentRequest;
 use App\Models\GoogleDriveFile;
@@ -141,15 +140,6 @@ class SocialContentController extends Controller implements HasMiddleware
 
         return response()->json([
             'data' => $socialContent->fresh()->load('account:id,platform,account_name,handle'),
-        ]);
-    }
-
-    public function optimize(OptimizeContentRequest $request): JsonResponse
-    {
-        Gate::authorize('create', SocialContent::class);
-
-        return response()->json([
-            'data' => $this->growth->optimizeContent($request->validated()),
         ]);
     }
 
@@ -330,11 +320,11 @@ class SocialContentController extends Controller implements HasMiddleware
         }
         $ids = $data['drive_media_ids'];
         unset($data['drive_media_ids']);
-        if ($ids && $platform !== 'instagram') {
-            throw ValidationException::withMessages(['drive_media_ids' => 'Carousel slides only work on Instagram.']);
+        if ($ids && $platform === 'youtube') {
+            throw ValidationException::withMessages(['drive_media_ids' => 'YouTube does not support photo posts.']);
         }
         try {
-            $data['drive_media'] = app(GoogleDriveService::class)->resolveCarouselSlides(GoogleDriveConnection::query()->first(), $ids) ?: null;
+            $data['drive_media'] = app(GoogleDriveService::class)->resolveSlides(GoogleDriveConnection::query()->first(), $ids, $platform) ?: null;
         } catch (InvalidArgumentException | RuntimeException $e) {
             throw ValidationException::withMessages(['drive_media_ids' => $e->getMessage()]);
         }

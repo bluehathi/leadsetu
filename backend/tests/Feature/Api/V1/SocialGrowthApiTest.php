@@ -92,7 +92,7 @@ class SocialGrowthApiTest extends TestCase
         $this->getJson("/api/v1/social/accounts/{$yt1['id']}")->assertNotFound();
     }
 
-    public function test_content_seo_scoring_and_ai_optimize_workflow(): void
+    public function test_content_seo_scoring(): void
     {
         $user = $this->tenantUser(self::PERMS);
         $this->actingAs($user, 'sanctum');
@@ -106,28 +106,16 @@ class SocialGrowthApiTest extends TestCase
         $account->workspace_id = $user->workspace_id;
         $account->save();
 
-        // AI Optimize preview
-        $opt = $this->postJson('/api/v1/social/contents/optimize', [
-            'platform' => 'youtube',
-            'topic' => 'YouTube SEO Checklist',
-            'target_keyword' => 'youtube seo',
-            'niche' => 'Creator Growth',
-        ])->assertOk()->json('data');
-
-        $this->assertGreaterThanOrEqual(80, $opt['seo_score']);
-        $this->assertCount(3, $opt['suggested_titles']);
-
-        // Save optimized content
         $content = $this->postJson('/api/v1/social/contents', [
             'social_account_id' => $account->id,
             'platform' => 'youtube',
             'content_type' => 'video',
-            'title' => $opt['recommended_title'],
+            'title' => 'YouTube SEO Checklist for Small Channels in 2026',
             'target_keyword' => 'youtube seo',
-            'hook' => $opt['hook'],
-            'description' => $opt['description'],
-            'tags' => $opt['tags'],
-            'hashtags' => $opt['hashtags'],
+            'hook' => 'Your videos are good, but search cannot find them.',
+            'description' => 'A youtube seo checklist you can finish in ten minutes, covering titles, descriptions, tags, chapters and the first lines viewers read before they click.',
+            'tags' => ['youtube seo', 'youtube seo tips', 'video tags', 'video titles', 'small channels'],
+            'hashtags' => ['#YouTubeSEO'],
             'status' => 'scheduled',
         ])->assertCreated()->json('data');
 

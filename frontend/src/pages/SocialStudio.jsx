@@ -139,7 +139,6 @@ export default function SocialStudio() {
     // Form states
     const [accountForm, setAccountForm] = useState(EMPTY_ACCOUNT);
     const [contentForm, setContentForm] = useState(EMPTY_CONTENT);
-    const [aiSuggestion, setAiSuggestion] = useState(null);
     const [compForm, setCompForm] = useState({
         platform: 'youtube',
         handle: '',
@@ -306,23 +305,7 @@ export default function SocialStudio() {
         mutationFn: socialApi.createContent,
         onSuccess: () => {
             setContentForm(EMPTY_CONTENT);
-            setAiSuggestion(null);
             invalidateAll();
-        },
-    });
-
-    const optimizeMut = useMutation({
-        mutationFn: socialApi.optimizeContent,
-        onSuccess: (res) => {
-            setAiSuggestion(res);
-            setContentForm((prev) => ({
-                ...prev,
-                title: res.recommended_title || prev.title,
-                hook: res.hook || prev.hook,
-                description: res.description || prev.description,
-                tagsText: (res.tags || []).join(', '),
-                hashtagsText: (res.hashtags || []).join(' '),
-            }));
         },
     });
 

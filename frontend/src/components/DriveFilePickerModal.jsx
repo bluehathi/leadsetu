@@ -9,6 +9,7 @@ export default function DriveFilePickerModal({
     initialFolderId = null,
     initialFolderName = null,
     selectedIds = [],
+    photosOnly = false,
     onSelect,
     onClose,
 }) {
@@ -105,7 +106,7 @@ export default function DriveFilePickerModal({
     const items = allItems.filter((f) => {
         if (f.is_folder) return true;
         if (mode === 'folder') return false;
-        if (mode === 'slides') return SLIDE_TYPES.includes(f.mime_type);
+        if (mode === 'slides') return SLIDE_TYPES.includes(f.mime_type) && !(photosOnly && f.is_video);
         return mode === 'video' ? f.is_video : f.is_image;
     });
 
@@ -120,7 +121,7 @@ export default function DriveFilePickerModal({
                                 : mode === 'video'
                                 ? 'Select Video from Google Drive'
                                 : mode === 'slides'
-                                ? `Add Carousel Slides (${selectedIds.length} added)`
+                                ? `Add ${photosOnly ? 'Photos' : 'Carousel Slides'} (${selectedIds.length} added)`
                                 : 'Select Thumbnail from Google Drive'}
                         </h3>
                         <p className="text-xs text-gray-500">
@@ -391,7 +392,7 @@ export default function DriveFilePickerModal({
                                             <div className="min-w-0 flex-1">
                                                 <div className="truncate text-sm font-medium text-gray-900">{file.name}</div>
                                                 <div className="text-xs text-gray-500">
-                                                    {file.is_folder ? 'Open folder →' : selectedIds.includes(file.id) ? `✓ Slide ${selectedIds.indexOf(file.id) + 1}` : 'Click to select'}
+                                                    {file.is_folder ? 'Open folder →' : selectedIds.includes(file.id) ? `✓ ${photosOnly ? 'Photo' : 'Slide'} ${selectedIds.indexOf(file.id) + 1}` : 'Click to select'}
                                                 </div>
                                             </div>
                                             {mode === 'folder' && file.is_folder && (

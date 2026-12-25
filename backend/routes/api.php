@@ -100,7 +100,6 @@ Route::prefix('v1')->group(function () {
         Route::get('social/accounts/{social_account}/videos/{videoId}/retention', [V1\SocialAccountController::class, 'videoRetention']);
         Route::post('social/accounts/{social_account}/videos/{videoId}/comments/reply', [V1\SocialAccountController::class, 'replyToComment']);
         Route::apiResource('social/accounts', V1\SocialAccountController::class)->parameters(['accounts' => 'social_account']);
-        Route::post('social/contents/optimize', [V1\SocialContentController::class, 'optimize']);
         Route::post('social/contents/{social_content}/publish-from-drive', [V1\GoogleDriveController::class, 'publishToYouTube']);
         Route::post('social/contents/{social_content}/resolve-publish', [V1\GoogleDriveController::class, 'resolvePublish']);
         Route::post('social/contents/{social_content}/sync-youtube', [V1\GoogleDriveController::class, 'updateLiveYouTube']);

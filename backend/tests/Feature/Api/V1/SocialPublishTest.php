@@ -40,7 +40,7 @@ class SocialPublishTest extends TestCase
             'status' => 'connected',
         ])->save();
 
-        if ($platform !== 'facebook') {
+        if ($platform !== 'facebook' && ! GoogleDriveConnection::withoutGlobalScopes()->exists()) {
             (new GoogleDriveConnection())->forceFill([
                 'workspace_id' => $this->user->workspace_id, 'access_token' => 'drive', 'token_expires_at' => now()->addDay(),
                 'default_folder_id' => 'folder', 'default_folder_name' => 'Folder', 'lock_to_default_folder' => true,
@@ -512,13 +512,114 @@ class SocialPublishTest extends TestCase
         $this->get(str_replace('format=jpg', 'format=png', $url))->assertForbidden();
     }
 
-    public function test_sharing_a_carousel_gives_facebook_the_first_image(): void
+    public function test_sharing_carries_photos_between_instagram_and_facebook(): void
     {
+        $share = fn (SocialContent $item, string $platform) => app(\App\Services\SocialGrowthService::class)
+            ->adaptContentForAccount($item, (new SocialAccount())->forceFill(['id' => 9, 'platform' => $platform]));
+
         $item = $this->carousel([$this->slide(1, 'video/mp4'), $this->slide(2), $this->slide(3)]);
-        $growth = app(\App\Services\SocialGrowthService::class);
-        $fb = $growth->adaptContentForAccount($item, (new SocialAccount())->forceFill(['id' => 9, 'platform' => 'facebook']));
-        $this->assertSame(['post', 's2', null], [$fb['content_type'], $fb['drive_thumbnail_file_id'], $fb['drive_media']]);
-        $ig = $growth->adaptContentForAccount($item, (new SocialAccount())->forceFill(['id' => 9, 'platform' => 'instagram']));
-        $this->assertCount(3, $ig['drive_media']);
+        $fb = $share($item, 'facebook');
+        $this->assertSame(['post', ['s2', 's3'], null], [$fb['content_type'], array_column($fb['drive_media'], 'id'), $fb['drive_file_id']]);
+        $this->assertCount(3, $share($item, 'instagram')['drive_media']);
+        $yt = $share($item, 'youtube');
+        $this->assertSame(['s2', null], [$yt['drive_thumbnail_file_id'], $yt['drive_media']]);
+
+        $videos = $share($this->carousel([$this->slide(4, 'video/mp4'), $this->slide(5, 'video/mp4')]), 'facebook');
+        $this->assertSame(['s4', null], [$videos['drive_file_id'], $videos['drive_media']]);
+
+        $post = $this->item('facebook', ['drive_media' => [$this->slide(1), $this->slide(2)]]);
+        $this->assertSame('carousel', $share($post, 'instagram')['content_type']);
+        $post->update(['drive_media' => [$this->slide(1)]]);
+        $ig = $share($post, 'instagram');
+        $this->assertSame(['post', 's1', null], [$ig['content_type'], $ig['drive_thumbnail_file_id'], $ig['drive_media']]);
+    }
+
+    private function photoPost(array $slides): SocialContent
+    {
+        $item = $this->item('facebook', ['drive_media' => $slides]);
+        (new GoogleDriveConnection())->forceFill([
+            'workspace_id' => $this->user->workspace_id, 'access_token' => 'drive', 'token_expires_at' => now()->addDay(),
+            'default_folder_id' => 'folder', 'default_folder_name' => 'Folder', 'lock_to_default_folder' => true,
+        ])->save();
+
+        return $item;
+    }
+
+    public function test_facebook_publishes_all_photos_in_one_post(): void
+    {
+        $item = $this->photoPost([$this->slide(1), $this->slide(2, 'image/png'), $this->slide(3, 'image/webp'), $this->slide(4, 'image/png', 12_000_000)]);
+        Http::fake([
+            '*/ext1/photos' => Http::sequence()->push(['id' => 'p1'])->push(['id' => 'p2'])->push(['id' => 'p3'])->push(['id' => 'p4']),
+            '*/ext1/feed' => Http::response(['id' => 'ext1_9']),
+        ]);
+
+        $item = $this->tick($item);
+        $this->assertSame(['published', 'https://www.facebook.com/ext1_9'], [$item->status, $item->published_url]);
+        $photos = Http::recorded(fn ($r) => str_ends_with($r->url(), '/photos'))->map(fn ($x) => $x[0]->data())->values();
+        $this->assertSame([false, false, false, false], $photos->pluck('published')->all());
+        $this->assertSame([false, false, true, true], $photos->map(fn ($p) => str_contains($p['url'], 'format=jpg'))->all());
+        $post = Http::recorded(fn ($r) => str_ends_with($r->url(), '/feed'));
+        $this->assertCount(1, $post);
+        $this->assertSame(['Hello', ['p1', 'p2', 'p3', 'p4']], [$post->first()[0]['message'], array_column($post->first()[0]['attached_media'], 'media_fbid')]);
+    }
+
+    public function test_a_rejected_facebook_photo_stops_the_post_and_is_named(): void
+    {
+        $item = $this->photoPost([$this->slide(1), $this->slide(2)]);
+        Http::fake(['*/ext1/photos' => Http::sequence()->push(['id' => 'p1'])->push(['error' => ['message' => 'Missing or invalid image file', 'code' => 324]], 400)]);
+        $item = $this->tick($item);
+        $this->assertSame('failed', $item->publish_state);
+        $this->assertStringContainsString('Photo 2 (slide2): Missing or invalid image file', $item->publish_error);
+        $this->assertNull($item->publish_stage);
+        $this->assertSame(0, $this->sent('/feed'));
+    }
+
+    public function test_lost_reply_for_a_photo_post_does_not_post_twice(): void
+    {
+        $item = $this->photoPost([$this->slide(1), $this->slide(2)]);
+        $posts = 0;
+        Http::fake([
+            '*/ext1/photos' => Http::sequence()->push(['id' => 'p1'])->push(['id' => 'p2']),
+            '*/ext1/feed' => function () use (&$posts) {
+                $posts++;
+                throw new ConnectionException('timeout');
+            },
+            '*/ext1/published_posts*' => fn () => Http::response(['data' => [['id' => 'ext1_9', 'message' => 'Hello', 'created_time' => now()->toIso8601String()]]]),
+        ]);
+        $this->tick($item);
+        $this->travel(3)->minutes();
+        $item = $this->tick($item);
+        $this->assertSame(['published', 'https://www.facebook.com/ext1_9'], [$item->status, $item->published_url]);
+        $this->assertSame([2, 1], [$this->sent('/photos'), $posts]);
+    }
+
+    public function test_facebook_photos_and_video_replace_each_other(): void
+    {
+        $item = $this->photoPost([]);
+        $this->driveFile('a', 'image/png');
+        $this->driveFile('v', 'video/mp4');
+        $this->actingAs($this->user, 'sanctum');
+        $url = "/api/v1/social/contents/{$item->id}";
+
+        $this->putJson($url, ['drive_file_id' => 'v', 'drive_mime_type' => 'video/mp4'])->assertOk();
+        $this->putJson($url, ['drive_media_ids' => ['a']])->assertOk()->assertJsonPath('data.drive_file_id', null)->assertJsonCount(1, 'data.drive_media');
+        $this->putJson($url, ['drive_file_id' => 'v'])->assertOk()->assertJsonPath('data.drive_media', null)->assertJsonPath('data.drive_file_id', 'v');
+        $this->putJson($url, ['drive_media_ids' => ['a', 'v']])->assertUnprocessable()->assertJsonValidationErrors('drive_media_ids');
+        $yt = $this->item('youtube');
+        $this->putJson("/api/v1/social/contents/{$yt->id}", ['drive_media_ids' => ['a']])->assertUnprocessable();
+    }
+
+    public function test_mcp_creates_and_queues_a_facebook_photo_post(): void
+    {
+        $item = $this->photoPost([]);
+        $this->driveFile('a', 'image/png');
+        $this->driveFile('b', 'image/jpeg');
+        $mcp = fn (string $tool, array $args) => \App\Support\WorkspaceContext::run($this->user->workspace_id, fn () => json_decode(
+            app(\App\Services\McpServerService::class)->callTool($tool, $args, ['content:write'])[0]['text'], true
+        ));
+        $made = $mcp('create_content_plan', ['social_account_id' => $item->social_account_id, 'title' => 'P', 'drive_media_ids' => ['b', 'a']]);
+        $this->assertSame(['b', 'a'], array_column($made['drive_media'], 'id'));
+        $this->assertSame('queued', $mcp('publish_content_now', ['content_id' => $made['id']])['publish_state']);
+        $this->assertTrue(app(\App\Services\WeeklyPlanService::class)->hasMedia(SocialContent::withoutGlobalScopes()->find($made['id'])));
     }
 }

@@ -35,7 +35,8 @@ export default function PlatformPreviewCard({ form, account }) {
         .join('\n\n');
 
     const isCarousel = form.content_type === 'carousel' && platform === 'instagram';
-    const mediaLabel = isCarousel ? `${form.drive_media?.length || 0} slides` : form.drive_file_name || form.drive_thumbnail_name || 'No Google Drive media attached yet';
+    const fbPhotos = platform === 'facebook' ? form.drive_media?.length || 0 : 0;
+    const mediaLabel = fbPhotos ? `${fbPhotos} photo${fbPhotos === 1 ? '' : 's'}` : isCarousel ? `${form.drive_media?.length || 0} slides` : form.drive_file_name || form.drive_thumbnail_name || 'No Google Drive media attached yet';
     const isShortOrReel = ['short', 'reel'].includes(form.content_type);
 
     return (
@@ -162,9 +163,9 @@ export default function PlatformPreviewCard({ form, account }) {
                     <div className="whitespace-pre-line px-3.5 py-2.5 text-xs text-gray-800 line-clamp-5">
                         {combinedCaption}
                     </div>
-                    {(form.drive_file_id || form.drive_thumbnail_file_id) && (
+                    {(fbPhotos > 0 || form.drive_file_id || form.drive_thumbnail_file_id) && (
                         <div className="flex aspect-video w-full flex-col items-center justify-center bg-gray-900 p-4 text-center text-white">
-                            <div className="text-2xl">{form.drive_file_id ? '🎬' : '🖼️'}</div>
+                            <div className="text-2xl">{!fbPhotos && form.drive_file_id ? '🎬' : '🖼️'}</div>
                             <div className="mt-1 line-clamp-2 text-[11px] text-gray-300">{mediaLabel}</div>
                         </div>
                     )}

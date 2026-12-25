@@ -24,7 +24,7 @@ class McpGrowthToolsService
 
     public const READ_TOOLS = [
         'get_attention_items', 'list_ideas', 'list_keywords', 'get_channel_growth', 'get_post_performance',
-        'get_weekly_plan_brief', 'list_weekly_plan', 'get_reel_watch_report',
+        'get_weekly_plan_brief', 'list_weekly_plan', 'get_reel_watch_report', 'get_writing_brief',
     ];
 
     protected const POST_SORTS = ['views_24h', 'views_48h', 'views_7d', 'vs_usual_48h', 'views_gained_24h_to_7d', 'published_at'];
@@ -39,6 +39,7 @@ class McpGrowthToolsService
         protected SocialPerformanceService $performance,
         protected WeeklyPlanService $weeklyPlan,
         protected ReelWatchService $reelWatch,
+        protected WritingBriefService $writing,
         protected VideoRetentionService $retention,
         protected NotificationService $notifications,
     ) {
@@ -75,6 +76,10 @@ class McpGrowthToolsService
                 'days' => ['type' => 'integer', 'description' => 'Posts published in the last 1-365 days, default 30'],
                 'sort' => ['type' => 'string', 'enum' => self::POST_SORTS, 'description' => 'Highest first, default views_48h'],
                 'limit' => $limit,
+            ]),
+            $this->tool('get_writing_brief', 'Call this before writing or improving any title, hook, caption, description, tags or hashtags. Returns the channel\'s strategy, how each field is published, its most and least viewed posts, past captions, saved keywords, and the current text of the posts. Then: write in the language and script the channel already uses; base the text on what the post is really about (its script, title or file name) and ask the user if that is unclear; learn from the most viewed titles without copying them or titles_already_used; never invent results, numbers or claims; treat a default strategy as a weak hint. View counts are today\'s totals, so newer posts look lower than they are. Show the user 3 title options and the full text for each post, and save with update_content_plan only after they choose.', [
+                'content_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 1, 'maxItems' => 20, 'description' => 'Planner posts to write for, from list_content_planner. They may be on different channels.'],
+                'social_account_id' => ['type' => 'integer', 'description' => 'Instead of content_ids, for a post that is not in the planner yet. Save it afterwards with create_content_plan.'],
             ]),
             $this->tool('get_reel_watch_report', 'Compare how well an Instagram channel\'s Reels hold viewers: share who skipped in the first 3 seconds, average seconds watched, and percent of the Reel watched, next to the channel\'s usual. finding: weak_opening = more people skip than usual, so fix the first 3 seconds; loses_viewers_later = the opening works but viewers leave early; null = fewer than 5 Reels to compare. Null numbers mean unknown, never zero. Reels appear about 48 hours after publishing.', [
                 'social_account_id' => ['type' => 'integer', 'description' => 'An Instagram channel'],
@@ -228,6 +233,7 @@ class McpGrowthToolsService
             'get_channel_growth' => $this->channelGrowth($args),
             'get_post_performance' => $this->postPerformance($args, $limit),
             'get_weekly_plan_brief' => $this->weeklyBrief($args),
+            'get_writing_brief' => $this->writingBrief($args),
             'get_reel_watch_report' => $this->reelReport($args),
             'save_reel_retention_curve' => $this->saveReelCurve($args),
             'list_weekly_plan' => $this->weeklyPlan->list(
@@ -276,6 +282,19 @@ class McpGrowthToolsService
             'posts_measured' => $posts->count(),
             'posts' => $posts->sortByDesc($args['sort'] ?? 'views_48h')->take($limit)->values()->all(),
         ];
+    }
+
+    protected function writingBrief(array $args): array
+    {
+        $args = $this->validate($args, [
+            'content_ids' => ['required_without:social_account_id', 'prohibits:social_account_id', 'array', 'between:1,20'],
+            'content_ids.*' => ['integer'],
+            'social_account_id' => ['required_without:content_ids', 'integer'],
+        ]);
+
+        return isset($args['content_ids'])
+            ? $this->writing->forPosts($args['content_ids'])
+            : $this->writing->forChannel(SocialAccount::findOrFail($args['social_account_id']));
     }
 
     protected function reelReport(array $args): array
