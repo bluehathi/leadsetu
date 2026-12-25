@@ -9,6 +9,7 @@ import { useMe } from '../hooks/useMe';
 import { useResourceList } from '../hooks/useResourceList';
 import { parseApiError } from '../lib/errors';
 import { formatMoney, fromMinor, toMinor } from '../lib/money';
+import Icon from '../components/icons';
 
 // One implementation for both billing documents; `kind` picks the API, labels and permissions.
 const KINDS = {
@@ -28,7 +29,7 @@ const useBusiness = () => useQuery({ queryKey: ['business'], queryFn: businessAp
 
 function NeedsBusiness() {
     return (
-        <p className="rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-800">
+        <p className="rounded-lg border border-yellow-300 bg-amber-50 p-3 text-sm text-amber-900">
             Set up your <Link className="underline" to="/business">business profile</Link> before creating documents.
         </p>
     );
@@ -61,7 +62,7 @@ export function DocumentList({ kind }) {
                 canCreate={can(k.create)} canEdit={false} canDelete={false}
                 onCreate={() => navigate(`${k.path}/new`)}
                 toolbar={
-                    <select className="mb-4 rounded-lg border p-2 text-sm" value={status} onChange={(e) => { setStatus(e.target.value); state.setPage(1); }}>
+                    <select className="control mb-4" value={status} onChange={(e) => { setStatus(e.target.value); state.setPage(1); }}>
                         <option value="">All statuses</option>
                         {k.statuses.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
                     </select>
@@ -154,7 +155,7 @@ export function DocumentEditor({ kind }) {
                 <Field label={`${k.dateLabel} (optional)`} error={error.fields[k.dateField]}><input className={inputClass} type="date" value={current[k.dateField]} onChange={(e) => update({ [k.dateField]: e.target.value })} /></Field>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="overflow-x-auto card">
                 <table className="w-full text-sm">
                     <thead className="border-b bg-gray-50 text-left"><tr>
                         <th className="px-2 py-2">Item</th><th className="px-2 py-2">Description</th><th className="px-2 py-2">Qty</th>
@@ -174,7 +175,7 @@ export function DocumentEditor({ kind }) {
                                 <td className="px-2 py-2"><input className={`${inputClass} w-16`} inputMode="decimal" value={l.discount_percent} onChange={(e) => setLine(i, { discount_percent: e.target.value })} /></td>
                                 <td className="px-2 py-2"><input className={`${inputClass} w-20`} inputMode="decimal" list="tax-rates" value={l.tax_rate} onChange={(e) => setLine(i, { tax_rate: e.target.value })} />
                                     {lineError(i, 'tax_rate') && <span className="block text-xs text-red-600">{lineError(i, 'tax_rate')}</span>}</td>
-                                <td className="px-2 py-2">{current.lines.length > 1 && <button type="button" className="text-red-600" onClick={() => update({ lines: current.lines.filter((_, n) => n !== i) })}>✕</button>}</td>
+                                <td className="px-2 py-2">{current.lines.length > 1 && <button type="button" className="text-red-600" onClick={() => update({ lines: current.lines.filter((_, n) => n !== i) })}><Icon name="close" /></button>}</td>
                             </tr>
                         ))}
                     </tbody>
@@ -198,7 +199,7 @@ export function DocumentEditor({ kind }) {
 
 const Address = ({ p, title }) => (
     <div className="text-sm">
-        <div className="text-xs uppercase text-gray-500">{title}</div>
+        <div className="text-xs capitalize text-gray-500">{title}</div>
         <div className="font-medium">{p?.legal_name ?? p?.name}</div>
         {[p?.address_line1, p?.address_line2, [p?.city, p?.state_code, p?.postal_code].filter(Boolean).join(', ')].filter(Boolean).map((l, i) => <div key={i}>{l}</div>)}
         {p?.tax_id && <div>Tax ID: {p.tax_id}</div>}
@@ -255,9 +256,9 @@ export function DocumentDetail({ kind }) {
                 </div>
             </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6 print:border-0 print:p-0">
+            <div className="card p-4 sm:p-6 print:border-0 print:p-0">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div><h1 className="text-xl font-semibold sm:text-2xl">{isInvoice ? (seller?.country === 'IN' && d.tax_minor > 0 ? 'Tax Invoice' : 'Invoice') : 'Quote'}</h1>
+                    <div><h1 className="text-2xl font-semibold">{isInvoice ? (seller?.country === 'IN' && d.tax_minor > 0 ? 'Tax Invoice' : 'Invoice') : 'Quote'}</h1>
                         <div className="text-sm">{d.number ?? 'DRAFT'}</div></div>
                     <div className="text-left text-sm sm:text-right"><StatusBadge status={d.is_overdue ? 'overdue' : d.status} />
                         <div className="mt-1">Date: {d.issue_date ?? '—'}</div>
@@ -294,7 +295,7 @@ export function DocumentDetail({ kind }) {
             {isInvoice && d.payments?.length > 0 && (
                 <section className="no-print">
                     <h2 className="mb-2 font-medium">Payments</h2>
-                    <div className="rounded-xl border border-gray-200 bg-white shadow-sm">{d.payments.map((p) => (
+                    <div className="card">{d.payments.map((p) => (
                         <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm last:border-0">
                             <span className={p.voided ? 'text-gray-400 line-through' : ''}>{p.paid_at} · {p.method.replace('_', ' ')} · {money(p.amount_minor)}{p.reference ? ` · ${p.reference}` : ''}</span>
                             {p.voided ? <span className="text-xs text-gray-500">voided: {p.void_reason}</span>

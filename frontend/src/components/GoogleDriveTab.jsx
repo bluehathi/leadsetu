@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 import DriveFilePickerModal from './DriveFilePickerModal';
+import Icon from './icons';
 
 function formatBytes(bytes) {
     if (!bytes) return '—';
@@ -233,12 +234,12 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
     };
 
     if (statusLoading) {
-        return <div className="rounded-xl border border-gray-200 bg-white p-6 text-sm text-gray-500">Checking Google Drive connection…</div>;
+        return <div className="card p-6 text-sm text-gray-500">Checking Google Drive connection…</div>;
     }
 
     if (!status?.connected) {
         return (
-            <div className="rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm space-y-3">
+            <div className="card p-8 text-center shadow-sm space-y-3">
                 <h2 className="text-lg font-semibold text-gray-900">Connect Google Drive</h2>
                 <p className="mx-auto max-w-md text-sm text-gray-500">
                     Browse your Google Drive folders, import video & thumbnail files into Growth Studio content, and publish directly to YouTube.
@@ -246,7 +247,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                 <button
                     onClick={handleConnect}
                     disabled={connecting}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                    className="btn btn-primary"
                 >
                     {connecting ? 'Redirecting to Google…' : 'Connect Google Drive'}
                 </button>
@@ -256,7 +257,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 card p-4">
                 <div>
                     <div className="flex items-center gap-2">
                         {needsReconnect ? (
@@ -274,7 +275,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                         )}
                         {isLocked && (
                             <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-                                🔒 Locked to {status.default_folder_name}
+                                Locked to {status.default_folder_name}
                             </span>
                         )}
                     </div>
@@ -302,13 +303,13 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                     : 'border-gray-200 text-gray-700 hover:bg-gray-50'
                             }`}
                         >
-                            {isLocked ? '🔓 Unlock Folder' : '🔒 Lock to Default Folder'}
+                            {isLocked ? 'Unlock folder' : 'Lock to default folder'}
                         </button>
                     )}
                     <button
                         onClick={() => refreshMut.mutate()}
                         disabled={refreshMut.isPending}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                        className="btn btn-sm btn-primary"
                     >
                         {refreshMut.isPending ? 'Refreshing…' : 'Refresh from Drive'}
                     </button>
@@ -316,7 +317,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                         <button
                             onClick={handleConnect}
                             disabled={connecting}
-                            className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                            className="btn btn-sm btn-primary"
                         >
                             {connecting ? 'Redirecting…' : 'Reconnect Google Drive'}
                         </button>
@@ -326,14 +327,14 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                             <button
                                 onClick={handleConnect}
                                 disabled={connecting}
-                                className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-gray-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 Switch Account
                             </button>
                             <button
                                 onClick={() => disconnectMut.mutate()}
                                 disabled={disconnectMut.isPending}
-                                className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                                className="btn btn-sm btn-danger"
                             >
                                 Disconnect
                             </button>
@@ -352,7 +353,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                         type="button"
                         onClick={handleConnect}
                         disabled={connecting}
-                        className="rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                        className="btn btn-sm btn-primary"
                     >
                         {connecting ? 'Redirecting to Google…' : 'Reconnect Google Drive'}
                     </button>
@@ -361,7 +362,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
 
             {/* Favorite Folders Bar */}
             {!isLocked && (
-                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+                <div className="flex flex-wrap items-center gap-2 card px-4 py-3 shadow-sm">
                     <span className="text-xs font-semibold text-gray-500">Favorite Folders:</span>
                     <button
                         onClick={() => jumpToFavorite(null)}
@@ -383,14 +384,14 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                         : 'bg-white text-gray-700 hover:bg-gray-50'
                                 }`}
                             >
-                                {isDefault(fav.id) ? '★ ' : '📁 '}
+                                {isDefault(fav.id) ? '★ ' : ''}
                                 {fav.name}
                             </button>
                             {!isDefault(fav.id) && (
                                 <button
                                     onClick={() => setDefaultMut.mutate({ folderId: fav.id, folderName: fav.name })}
                                     title="Make default folder"
-                                    className="border-l border-gray-200 bg-gray-50 px-1.5 py-1 text-[11px] text-gray-500 hover:bg-indigo-50 hover:text-indigo-700"
+                                    className="border-l border-gray-200 bg-gray-50 px-1.5 py-1 text-xs text-gray-500 hover:bg-indigo-50 hover:text-indigo-700"
                                 >
                                     Default
                                 </button>
@@ -398,25 +399,25 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                             <button
                                 onClick={() => toggleFavMut.mutate({ folderId: fav.id, folderName: fav.name })}
                                 title="Remove from favorites"
-                                className="border-l border-gray-200 bg-gray-50 px-1.5 py-1 text-[11px] text-gray-400 hover:bg-red-50 hover:text-red-600"
+                                className="border-l border-gray-200 bg-gray-50 px-1.5 py-1 text-xs text-gray-400 hover:bg-red-50 hover:text-red-600"
                             >
                                 ×
                             </button>
                         </div>
                     ))}
                     {favorites.length === 0 && (
-                        <span className="text-xs text-gray-400">
+                        <span className="text-xs text-gray-500">
                             Star any folder below to pin it here & set it as your default view.
                         </span>
                     )}
                 </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 card p-4">
                 <div className="flex flex-wrap items-center gap-1 text-sm">
                     {breadcrumbs.map((b, idx) => (
                         <span key={b.id || 'root'} className="flex items-center gap-1">
-                            {idx > 0 && <span className="text-gray-400">/</span>}
+                            {idx > 0 && <span className="text-gray-500">/</span>}
                             <button
                                 onClick={() => {
                                     setSearch('');
@@ -475,7 +476,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                     setActionError('');
                                     setShowNewFolder((v) => !v);
                                 }}
-                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                                className="btn btn-sm btn-secondary"
                             >
                                 + New Folder
                             </button>
@@ -483,7 +484,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                 type="button"
                                 disabled={uploadFileMut.isPending}
                                 onClick={() => fileInputRef.current?.click()}
-                                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                className="btn btn-sm btn-primary"
                             >
                                 {uploadFileMut.isPending ? 'Uploading…' : '↑ Upload File'}
                             </button>
@@ -505,7 +506,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Search files across Drive…"
-                                className="w-full rounded-lg border px-3 py-1.5 text-xs sm:w-56"
+                                className="control w-full sm:w-56"
                             />
                         </>
                     )}
@@ -514,9 +515,9 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                             type="button"
                             disabled={setDefaultMut.isPending}
                             onClick={() => setDefaultMut.mutate({ folderId: currentFolder.id, folderName: currentFolder.name })}
-                            className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                            className="btn btn-sm btn-primary"
                         >
-                            🔒 {setDefaultMut.isPending ? 'Locking…' : `Lock "${currentFolder.name}"`}
+                            {setDefaultMut.isPending ? 'Locking…' : `Lock "${currentFolder.name}"`}
                         </button>
                     )}
                 </div>
@@ -524,7 +525,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
 
             {needsLockSetup && (
                 <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
-                    <div className="font-semibold">🔒 Mandatory Google Drive Lock Required</div>
+                    <div className="font-semibold">Mandatory Google Drive Lock Required</div>
                     <p className="mt-1 text-amber-800">
                         All Google Drive features (browsing media, uploads, folder management, content attachments, MCP tools, and publishing) are disabled until you select and lock a folder below.
                     </p>
@@ -545,12 +546,12 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                         value={newFolderName}
                         onChange={(e) => setNewFolderName(e.target.value)}
                         placeholder={`New folder inside ${currentFolder.name}…`}
-                        className="min-w-0 flex-1 rounded-lg border bg-white px-3 py-1.5 text-xs"
+                        className="control min-w-0 flex-1"
                     />
                     <button
                         type="submit"
                         disabled={!newFolderName.trim() || createFolderMut.isPending}
-                        className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                        className="btn btn-sm btn-primary"
                     >
                         {createFolderMut.isPending ? 'Creating…' : 'Create Folder'}
                     </button>
@@ -560,7 +561,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                             setShowNewFolder(false);
                             setNewFolderName('');
                         }}
-                        className="rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                        className="btn btn-sm btn-secondary"
                     >
                         Cancel
                     </button>
@@ -580,9 +581,9 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
             )}
 
             {filesLoading ? (
-                <div className="rounded-xl border border-gray-200 bg-white p-6 text-sm text-gray-500">Loading Drive files…</div>
+                <div className="card p-6 text-sm text-gray-500">Loading Drive files…</div>
             ) : files.length === 0 ? (
-                <div className="rounded-xl border border-gray-200 bg-white p-6 text-sm text-gray-500">
+                <div className="card p-6 text-sm text-gray-500">
                     No folders, videos, or images found here.
                 </div>
             ) : (
@@ -590,7 +591,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                     {files.map((file) => (
                         <div
                             key={file.id}
-                            className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
+                            className="flex flex-col justify-between card p-4"
                         >
                             <div>
                                 {file.thumbnail_url && !file.is_folder && (
@@ -604,7 +605,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                     <div className="min-w-0">
                                         <div className="flex items-center gap-1.5">
                                             <span className="text-sm">
-                                                {file.is_folder ? '📁' : file.is_video ? '🎬' : '🖼️'}
+                                                <Icon name={file.is_folder ? 'folder' : file.is_video ? 'film' : 'image'} className="h-4 w-4 text-gray-500" />
                                             </span>
                                             {file.is_folder ? (
                                                 <button
@@ -633,7 +634,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                             className="text-xs text-gray-400 hover:text-gray-600"
                                             title="Open in Google Drive"
                                         >
-                                            ↗
+<Icon name="external" />
                                         </a>
                                     )}
                                 </div>
@@ -646,9 +647,9 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                             type="button"
                                             disabled={setDefaultMut.isPending}
                                             onClick={() => setDefaultMut.mutate({ folderId: file.id, folderName: file.name })}
-                                            className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                                            className="btn btn-sm btn-primary"
                                         >
-                                            🔒 Lock This Folder
+                                            Lock This Folder
                                         </button>
                                     </div>
                                 ) : (
@@ -689,14 +690,14 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                             setRenamingFile(file);
                                             setRenameValue(file.name);
                                         }}
-                                        className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50"
+                                        className="btn btn-sm btn-secondary"
                                     >
                                         Rename
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => setMovingFile(file)}
-                                        className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50"
+                                        className="btn btn-sm btn-secondary"
                                     >
                                         Move
                                     </button>
@@ -708,7 +709,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                                 deleteMut.mutate(file.id);
                                             }
                                         }}
-                                        className="rounded-lg border border-red-200 px-2.5 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                        className="btn btn-sm btn-danger"
                                     >
                                         Trash
                                     </button>
@@ -719,7 +720,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                     {file.is_video && (
                                         <button
                                             onClick={() => onImportVideo(file)}
-                                            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                                            className="btn btn-sm btn-primary"
                                         >
                                             Import Video to Content
                                         </button>
@@ -727,7 +728,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                     {file.is_image && (
                                         <button
                                             onClick={() => onAttachThumbnail(file)}
-                                            className="rounded-lg border border-indigo-200 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                                            className="btn btn-sm btn-secondary"
                                         >
                                             Use as Thumbnail
                                         </button>
@@ -738,14 +739,14 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                             setRenamingFile(file);
                                             setRenameValue(file.name);
                                         }}
-                                        className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50"
+                                        className="btn btn-sm btn-secondary"
                                     >
                                         Rename
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => setMovingFile(file)}
-                                        className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50"
+                                        className="btn btn-sm btn-secondary"
                                     >
                                         Move
                                     </button>
@@ -757,7 +758,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                                                 deleteMut.mutate(file.id);
                                             }
                                         }}
-                                        className="rounded-lg border border-red-200 px-2.5 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                        className="btn btn-sm btn-danger"
                                     >
                                         Trash
                                     </button>
@@ -769,7 +770,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
             )}
 
             {showUnlockModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4">
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -797,21 +798,21 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                             value={unlockPassword}
                             onChange={(e) => setUnlockPassword(e.target.value)}
                             placeholder="Portal password"
-                            className="w-full rounded-lg border px-3 py-2 text-sm"
+                            className="control w-full"
                         />
 
                         <div className="flex justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setShowUnlockModal(false)}
-                                className="rounded-lg border px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 Cancel
                             </button>
                             <button
                                 type="submit"
                                 disabled={toggleLockMut.isPending}
-                                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                className="btn btn-sm btn-primary"
                             >
                                 {toggleLockMut.isPending ? 'Verifying…' : 'Unlock'}
                             </button>
@@ -820,7 +821,7 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                 </div>
             )}
             {renamingFile && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4">
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -835,20 +836,20 @@ export default function GoogleDriveTab({ onImportVideo, onAttachThumbnail }) {
                             autoFocus
                             value={renameValue}
                             onChange={(e) => setRenameValue(e.target.value)}
-                            className="w-full rounded-lg border px-3 py-2 text-sm"
+                            className="control w-full"
                         />
                         <div className="flex justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setRenamingFile(null)}
-                                className="rounded-lg border px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 Cancel
                             </button>
                             <button
                                 type="submit"
                                 disabled={!renameValue.trim() || renameMut.isPending}
-                                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                className="btn btn-sm btn-primary"
                             >
                                 {renameMut.isPending ? 'Saving…' : 'Save Name'}
                             </button>

@@ -4,11 +4,13 @@ import { Link, useParams } from 'react-router-dom';
 import ReelWatchTable from '../components/ReelWatchTable';
 import { socialApi } from '../api/social';
 import YouTubeDeepAnalytics from '../components/YouTubeDeepAnalytics';
+import Icon from '../components/icons';
+import { PlatformTag } from '../components/studio';
 
 function platformBadge(platform) {
     if (platform === 'youtube') return 'bg-red-100 text-red-700';
     if (platform === 'facebook') return 'bg-blue-100 text-blue-700';
-    return 'bg-pink-100 text-pink-700';
+    return 'bg-gray-100 text-gray-700';
 }
 
 function formatDuration(seconds) {
@@ -104,10 +106,8 @@ export default function ChannelAnalytics() {
                     )}
                     <div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="text-2xl font-bold text-gray-900">{account.account_name}</h1>
-                            <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${platformBadge(account.platform)}`}>
-                                {account.platform}
-                            </span>
+                            <h1 className="text-2xl font-semibold text-gray-900">{account.account_name}</h1>
+                            <PlatformTag platform={account.platform} />
                             <span className={`rounded px-2 py-0.5 text-xs ${source === 'live' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
                                 {source === 'live' ? 'Live API' : 'DB Cache'}
                             </span>
@@ -125,7 +125,7 @@ export default function ChannelAnalytics() {
                 <div className="flex items-center gap-2">
                     <Link
                         to="/social"
-                        className="rounded-lg border px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        className="btn btn-sm btn-secondary"
                     >
                         ← Growth Studio
                     </Link>
@@ -134,15 +134,15 @@ export default function ChannelAnalytics() {
                             href={meta.channel_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="rounded-lg border px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                            className="btn btn-sm btn-secondary"
                         >
-                            Open Channel ↗
+                            Open Channel
                         </a>
                     )}
                     <button
                         onClick={() => refreshMut.mutate()}
                         disabled={refreshMut.isPending}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                        className="btn btn-sm btn-primary"
                     >
                         {refreshMut.isPending ? 'Refreshing from YT…' : 'Refresh from YT'}
                     </button>
@@ -150,35 +150,35 @@ export default function ChannelAnalytics() {
             </div>
 
             {warning && (
-                <div className="rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                     {warning}
                 </div>
             )}
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Subscribers / Followers</div>
-                    <div className="mt-1 text-2xl font-bold">{summary.followers_count.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{summary.followers_count.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Total Channel Views</div>
-                    <div className="mt-1 text-2xl font-bold">{summary.views_count.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{summary.views_count.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Total Videos / Posts</div>
-                    <div className="mt-1 text-2xl font-bold">{summary.posts_count.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{summary.posts_count.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Avg Views (Last {summary.recent_videos_count})</div>
-                    <div className="mt-1 text-2xl font-bold">{summary.avg_views_per_video.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{summary.avg_views_per_video.toLocaleString()}</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Engagement Rate</div>
-                    <div className="mt-1 text-2xl font-bold">{summary.engagement_rate}%</div>
+                    <div className="mt-1 text-2xl font-semibold">{summary.engagement_rate}%</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Shorts / Long-form</div>
-                    <div className="mt-1 text-2xl font-bold">
+                    <div className="mt-1 text-2xl font-semibold">
                         {summary.shorts_count} / {summary.long_form_count}
                     </div>
                 </div>
@@ -190,15 +190,15 @@ export default function ChannelAnalytics() {
 
             {studio && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                    <div className="card p-4">
                         <div className="text-xs text-gray-500">Studio Planned Content</div>
                         <div className="mt-1 text-xl font-semibold">{studio.planned_contents}</div>
                     </div>
-                    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                    <div className="card p-4">
                         <div className="text-xs text-gray-500">Studio Published</div>
                         <div className="mt-1 text-xl font-semibold">{studio.published_contents}</div>
                     </div>
-                    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                    <div className="card p-4">
                         <div className="text-xs text-gray-500">Avg Studio SEO Score</div>
                         <div className="mt-1 text-xl font-semibold">{studio.avg_seo_score}/100</div>
                     </div>
@@ -206,7 +206,7 @@ export default function ChannelAnalytics() {
             )}
 
             {topItems.length > 0 && (
-                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                <div className="card p-5">
                     <h2 className="mb-3 text-base font-semibold text-gray-900">Top Performing Uploads</h2>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                         {topItems.map((item) => (
@@ -239,7 +239,7 @@ export default function ChannelAnalytics() {
             {isInstagram && <ReelWatchTable accountId={id} />}
 
             {recentItems.length > 0 && (
-                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+                <div className="card p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <h2 className="text-base font-semibold text-gray-900">
                             Uploads Performance ({filteredItems.length} of {recentItems.length})
@@ -253,7 +253,7 @@ export default function ChannelAnalytics() {
                                     setPage(1);
                                 }}
                                 placeholder="Search videos…"
-                                className="rounded-lg border px-3 py-1.5 text-xs"
+                                className="control"
                             />
                             <select
                                 value={typeFilter}
@@ -261,7 +261,7 @@ export default function ChannelAnalytics() {
                                     setTypeFilter(e.target.value);
                                     setPage(1);
                                 }}
-                                className="rounded-lg border px-2.5 py-1.5 text-xs"
+                                className="control"
                             >
                                 <option value="all">All Types</option>
                                 <option value="video">Videos Only</option>
@@ -273,7 +273,7 @@ export default function ChannelAnalytics() {
                                     setSortBy(e.target.value);
                                     setPage(1);
                                 }}
-                                className="rounded-lg border px-2.5 py-1.5 text-xs"
+                                className="control"
                             >
                                 <option value="newest">Newest First</option>
                                 <option value="views">Most Viewed</option>
@@ -309,7 +309,7 @@ export default function ChannelAnalytics() {
                                                     <img
                                                         src={item.thumbnail_url}
                                                         alt=""
-                                                        className="h-9 w-16 flex-shrink-0 rounded object-cover"
+                                                        className="h-9 w-16 shrink-0 rounded object-cover"
                                                     />
                                                 )}
                                                 <Link
@@ -326,16 +326,16 @@ export default function ChannelAnalytics() {
                                                         href={item.url}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="ml-1 flex-shrink-0 text-xs text-gray-400 hover:text-gray-600"
+                                                        className="ml-1 shrink-0 text-xs text-gray-400 hover:text-gray-600"
                                                         title="Watch on YouTube"
                                                     >
-                                                        ↗
+<Icon name="external" />
                                                     </a>
                                                 )}
                                             </div>
                                         </td>
                                         <td className="px-3 py-2">
-                                            <span className="rounded bg-gray-100 px-2 py-0.5 text-xs uppercase text-gray-700">
+                                            <span className="rounded bg-gray-100 px-2 py-0.5 text-xs capitalize text-gray-700">
                                                 {item.type}
                                             </span>
                                         </td>
@@ -366,14 +366,14 @@ export default function ChannelAnalytics() {
                                 <button
                                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                                     disabled={currentPage === 1}
-                                    className="rounded border px-2.5 py-1 hover:bg-gray-50 disabled:opacity-40"
+                                    className="btn btn-sm btn-secondary"
                                 >
                                     Previous
                                 </button>
                                 <button
                                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                                     disabled={currentPage === totalPages}
-                                    className="rounded border px-2.5 py-1 hover:bg-gray-50 disabled:opacity-40"
+                                    className="btn btn-sm btn-secondary"
                                 >
                                     Next
                                 </button>

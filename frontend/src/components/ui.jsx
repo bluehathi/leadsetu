@@ -1,9 +1,9 @@
+import Icon from './icons';
+
+const BUTTON = { primary: 'btn-primary', secondary: 'btn-secondary', danger: 'btn-danger' };
+
 export const Button = ({ variant = 'primary', className = '', ...props }) => (
-    <button {...props}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
-            variant === 'primary' ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm hover:from-indigo-700 hover:to-violet-700'
-                : variant === 'danger' ? 'text-red-600 hover:bg-red-50'
-                : 'border border-gray-200 bg-white text-gray-700 shadow-sm hover:bg-gray-50'} ${className}`} />
+    <button {...props} className={`btn ${BUTTON[variant] ?? 'btn-secondary'} ${className}`} />
 );
 
 // `group` renders a div (not a label) for fields that contain their own labels, e.g. checkbox lists.
@@ -11,23 +11,26 @@ export const Field = ({ label, error, children, group = false }) => {
     const Wrapper = group ? 'div' : 'label';
     return (
     <Wrapper className="block text-sm">
-        <span className="mb-1 block font-medium text-gray-700">{label}</span>
+        <span className="field-label">{label}</span>
         {children}
         {error && <span className="mt-1 block text-xs text-red-600">{error}</span>}
     </Wrapper>
     );
 };
 
-export const inputClass = 'w-full rounded-lg border border-gray-300 p-2 text-sm shadow-sm placeholder:text-gray-400';
+export const inputClass = 'control w-full';
 
 // Standard white surface used for panels and stat tiles.
-export const cardClass = 'rounded-xl border border-gray-200 bg-white shadow-sm';
+export const cardClass = 'card';
 
 export function Modal({ title, onClose, children }) {
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
-            <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6" onClick={(e) => e.stopPropagation()}>
-                <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4" onClick={onClose}>
+            <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} onClick={(e) => e.stopPropagation()}>
+                <div className="mb-5 flex items-start justify-between gap-3">
+                    <h2 className="text-lg font-semibold">{title}</h2>
+                    <button type="button" onClick={onClose} aria-label="Close" className="btn btn-icon btn-ghost -mr-1.5 -mt-1"><Icon name="close" /></button>
+                </div>
                 {children}
             </div>
         </div>

@@ -13,7 +13,7 @@ export const EMPTY = { name: '', subject: '', body: '<p>Hello,</p>', prospect_li
 
 // Body is HTML; the server sanitizes it. The preview runs in a sandboxed iframe (no scripts).
 export const BodyPreview = ({ html }) => (
-    <iframe title="Preview" sandbox="" srcDoc={html} className="h-48 w-full rounded-xl border border-gray-200 bg-white shadow-sm" />
+    <iframe title="Preview" sandbox="" srcDoc={html} className="h-48 w-full card" />
 );
 
 export function CampaignForm({ campaign, onClose, onSaved }) {
@@ -102,7 +102,7 @@ export default function Campaigns() {
                 canCreate={can('create_campaign')} canDelete={can('delete_campaign')} canEdit={false}
                 onCreate={() => setCreating(true)} onDelete={remove}
                 toolbar={
-                    <select className="mb-4 rounded-lg border p-2 text-sm" value={status} onChange={(e) => { setStatus(e.target.value); state.setPage(1); }}>
+                    <select className="control mb-4" value={status} onChange={(e) => { setStatus(e.target.value); state.setPage(1); }}>
                         <option value="">All statuses</option>
                         {['draft', 'scheduled', 'queued', 'sending', 'sent', 'failed'].map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>

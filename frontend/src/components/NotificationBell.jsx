@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { notificationsApi } from '../api/notifications';
+import Icon from './icons';
 
 const SEVERITY_STYLES = {
     success: 'bg-emerald-500',
@@ -94,19 +95,19 @@ export default function NotificationBell({ timezone = 'Asia/Kolkata' }) {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
                 {unreadCount > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-[18px] text-white shadow-sm">
+                    <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-xs font-semibold leading-[18px] text-white shadow-sm">
                         {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                 )}
             </button>
 
             {open && (
-                <div className="fixed inset-x-3 top-14 z-50 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96">
+                <div className="fixed inset-x-3 top-14 z-50 overflow-hidden card shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96">
                     <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
                         <div className="flex items-center gap-2">
                             <span className="text-sm font-semibold text-gray-900">Notifications</span>
                             {unreadCount > 0 && (
-                                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                                <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
                                     {unreadCount} new
                                 </span>
                             )}
@@ -115,7 +116,7 @@ export default function NotificationBell({ timezone = 'Asia/Kolkata' }) {
                             <button
                                 type="button"
                                 onClick={() => setFilter(filter === 'all' ? 'unread' : 'all')}
-                                className="rounded-md border border-gray-200 px-2 py-0.5 font-medium text-gray-600 hover:bg-gray-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 {filter === 'all' ? 'Unread only' : 'Show all'}
                             </button>
@@ -160,7 +161,7 @@ export default function NotificationBell({ timezone = 'Asia/Kolkata' }) {
                                                 <p className={`truncate text-xs ${isUnread ? 'font-semibold text-gray-900' : 'font-medium text-gray-700'}`}>
                                                     {item.title}
                                                 </p>
-                                                <span className="shrink-0 text-[10px] text-gray-400">
+                                                <span className="shrink-0 text-xs text-gray-500">
                                                     {formatNotifTime(item.created_at, timezone)}
                                                 </span>
                                             </div>
@@ -174,7 +175,7 @@ export default function NotificationBell({ timezone = 'Asia/Kolkata' }) {
                                             aria-label="Dismiss notification"
                                             className="shrink-0 rounded p-1 text-gray-400 opacity-0 transition hover:bg-gray-200 hover:text-gray-700 group-hover:opacity-100"
                                         >
-                                            ✕
+                                            <Icon name="close" />
                                         </button>
                                     </div>
                                 );

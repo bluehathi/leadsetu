@@ -76,15 +76,15 @@ export default function VideoAnalytics() {
                         <img
                             src={video.thumbnail_url}
                             alt={video.title}
-                            className="h-24 w-44 rounded-lg border object-cover flex-shrink-0"
+                            className="h-24 w-44 rounded-lg border object-cover shrink-0"
                         />
                     )}
                     <div className="max-w-2xl">
                         <div className="flex flex-wrap items-center gap-2">
-                            <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${isIg ? 'bg-pink-100 text-pink-700' : isFb ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'}`}>
+                            <span className={`rounded px-2 py-0.5 text-xs font-semibold capitalize ${isIg ? 'bg-gray-100 text-gray-700' : isFb ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'}`}>
                                 {video.type}
                             </span>
-                            <span className="rounded bg-gray-100 px-2 py-0.5 text-xs uppercase text-gray-700">
+                            <span className="rounded bg-gray-100 px-2 py-0.5 text-xs capitalize text-gray-700">
                                 {video.definition}
                             </span>
                             <span className="rounded bg-gray-100 px-2 py-0.5 text-xs capitalize text-gray-700">
@@ -97,7 +97,7 @@ export default function VideoAnalytics() {
                                 {source === 'live' ? 'Live API' : 'DB Cache'}
                             </span>
                         </div>
-                        <h1 className="mt-1.5 text-xl font-bold text-gray-900">{video.title}</h1>
+                        <h1 className="mt-1.5 text-xl font-semibold text-gray-900">{video.title}</h1>
                         <p className="mt-1 text-xs text-gray-500">
                             {account.account_name} ({account.handle}) · Duration: {formatDuration(video.duration_seconds)}
                             {video.published_at ? ` · Published ${new Date(video.published_at).toLocaleString()}` : ''}
@@ -110,7 +110,7 @@ export default function VideoAnalytics() {
                 <div className="flex items-center gap-2">
                     <Link
                         to={`/social/accounts/${id}/analytics`}
-                        className="rounded-lg border px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        className="btn btn-sm btn-secondary"
                     >
                         ← Channel Analytics
                     </Link>
@@ -119,15 +119,15 @@ export default function VideoAnalytics() {
                             href={video.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="rounded-lg border px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                            className="btn btn-sm btn-secondary"
                         >
-                            {isIg ? 'View on Instagram ↗' : isFb ? 'View on Facebook ↗' : 'Watch on YouTube ↗'}
+                            {isIg ? 'View on Instagram' : isFb ? 'View on Facebook' : 'Watch on YouTube'}
                         </a>
                     )}
                     <button
                         onClick={() => refreshMut.mutate()}
                         disabled={refreshMut.isPending}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                        className="btn btn-sm btn-primary"
                     >
                         {refreshMut.isPending ? `Refreshing from ${platformLabel}…` : `Refresh from ${platformLabel}`}
                     </button>
@@ -135,39 +135,39 @@ export default function VideoAnalytics() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">{isIg ? (metrics.plays > 0 ? 'Plays' : 'Reach') : 'Views'}</div>
-                    <div className="mt-1 text-2xl font-bold">{metrics.views.toLocaleString()}</div>
+                    <div className="mt-1 text-2xl font-semibold">{metrics.views.toLocaleString()}</div>
                     {isIg && metrics.reach > 0 && metrics.plays > 0 && (
-                        <div className="text-xs text-gray-400">Reach: {metrics.reach.toLocaleString()}</div>
+                        <div className="text-xs text-gray-500">Reach: {metrics.reach.toLocaleString()}</div>
                     )}
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Likes</div>
-                    <div className="mt-1 text-2xl font-bold">{metrics.likes.toLocaleString()}</div>
-                    <div className="text-xs text-gray-400">{metrics.like_rate}%</div>
+                    <div className="mt-1 text-2xl font-semibold">{metrics.likes.toLocaleString()}</div>
+                    <div className="text-xs text-gray-500">{metrics.like_rate}%</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Comments</div>
-                    <div className="mt-1 text-2xl font-bold">{metrics.comments.toLocaleString()}</div>
-                    <div className="text-xs text-gray-400">{metrics.comment_rate}%</div>
+                    <div className="mt-1 text-2xl font-semibold">{metrics.comments.toLocaleString()}</div>
+                    <div className="text-xs text-gray-500">{metrics.comment_rate}%</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">Engagement Rate</div>
-                    <div className="mt-1 text-2xl font-bold">{metrics.engagement_rate}%</div>
+                    <div className="mt-1 text-2xl font-semibold">{metrics.engagement_rate}%</div>
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">{isIg ? 'Saves / Shares' : 'Views / Day'}</div>
-                    <div className="mt-1 text-2xl font-bold">
+                    <div className="mt-1 text-2xl font-semibold">
                         {isIg ? `${(metrics.saved || 0).toLocaleString()} / ${(metrics.shares || 0).toLocaleString()}` : metrics.views_per_day.toLocaleString()}
                     </div>
                     {isIg && (
-                        <div className="text-xs text-gray-400">Reposts: {metrics.reposts?.toLocaleString() ?? '—'}</div>
+                        <div className="text-xs text-gray-500">Reposts: {metrics.reposts?.toLocaleString() ?? '—'}</div>
                     )}
                 </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="card p-4">
                     <div className="text-xs text-gray-500">SEO / Metadata Score</div>
-                    <div className={`mt-1 text-2xl font-bold ${seo.score >= 75 ? 'text-green-600' : seo.score >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                    <div className={`mt-1 text-2xl font-semibold ${seo.score >= 75 ? 'text-green-600' : seo.score >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
                         {seo.score}/100
                     </div>
                 </div>
@@ -183,7 +183,7 @@ export default function VideoAnalytics() {
             />
 
             <div className="grid gap-6 lg:grid-cols-2">
-                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="card p-5 space-y-3">
                     <h2 className="text-base font-semibold text-gray-900">SEO & Metadata Audit</h2>
                     <div className="divide-y divide-gray-100">
                         {seo.checks.map((c) => (
@@ -200,7 +200,7 @@ export default function VideoAnalytics() {
                     </div>
                 </div>
 
-                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="card p-5 space-y-3">
                     <h2 className="text-base font-semibold text-gray-900">Tags ({video.tags.length})</h2>
                     {video.tags.length === 0 ? (
                         <p className="text-sm text-gray-500">No tags set on this video.</p>
@@ -225,7 +225,7 @@ export default function VideoAnalytics() {
                 </div>
             </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="card p-5 space-y-3">
                 <h2 className="text-base font-semibold text-gray-900">Top Comments ({comments.length})</h2>
                 {replyStatus && (
                     <div className={`rounded-lg border px-3 py-2 text-xs ${replyStatus.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-700'}`}>
@@ -239,18 +239,18 @@ export default function VideoAnalytics() {
                         {comments.map((c) => (
                             <div key={c.id} className="flex gap-3 py-3">
                                 {c.author_avatar && (
-                                    <img src={c.author_avatar} alt="" className="h-8 w-8 rounded-full flex-shrink-0" />
+                                    <img src={c.author_avatar} alt="" className="h-8 w-8 rounded-full shrink-0" />
                                 )}
                                 <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                         <div className="flex items-center gap-2">
                                             <span className="font-semibold text-gray-900">{c.author}</span>
                                             {c.published_at && (
-                                                <span className="text-gray-400">
+                                                <span className="text-gray-500">
                                                     {new Date(c.published_at).toLocaleDateString()}
                                                 </span>
                                             )}
-                                            {c.likes > 0 && <span className="text-gray-500">👍 {c.likes}</span>}
+                                            {c.likes > 0 && <span className="text-gray-500">{c.likes}</span>}
                                         </div>
                                         {(account.platform === 'youtube' || account.platform === 'instagram') && (
                                             <button
@@ -286,12 +286,12 @@ export default function VideoAnalytics() {
                                                 value={replyText}
                                                 onChange={(e) => setReplyText(e.target.value)}
                                                 placeholder={`Reply to ${c.author}…`}
-                                                className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-xs"
+                                                className="control min-w-0 flex-1"
                                             />
                                             <button
                                                 type="submit"
                                                 disabled={!replyText.trim() || replyMut.isPending}
-                                                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                                className="btn btn-sm btn-primary"
                                             >
                                                 {replyMut.isPending ? 'Sending…' : 'Send Reply'}
                                             </button>

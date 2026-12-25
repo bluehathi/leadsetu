@@ -60,7 +60,7 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
             : '';
 
     return (
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <div className="flex items-center gap-2">
@@ -69,7 +69,7 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                         </h2>
                         {data?.source && (
                             <span
-                                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                                className={`rounded px-2 py-0.5 text-xs font-medium ${
                                     data.source === 'live' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'
                                 }`}
                             >
@@ -88,7 +88,7 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                     type="button"
                     onClick={() => refreshMut.mutate()}
                     disabled={refreshMut.isPending}
-                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                    className="btn btn-sm btn-secondary"
                 >
                     {refreshMut.isPending ? 'Syncing Retention…' : 'Refresh Retention'}
                 </button>
@@ -103,34 +103,34 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
             {platform === 'instagram' && summary && (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <div className="text-[11px] font-medium text-gray-500">Skipped in first 3s</div>
-                            <div className="mt-1 text-xl font-bold text-gray-900">
+                            <div className="text-xs font-medium text-gray-500">Skipped in first 3s</div>
+                            <div className="mt-1 text-xl font-semibold text-gray-900">
                                 {summary.reels_skip_rate !== null ? `${summary.reels_skip_rate}%` : '—'}
                             </div>
-                            <div className="text-[11px] text-gray-400">Lower = stronger hook</div>
+                            <div className="text-xs text-gray-500">Lower = stronger hook</div>
                         </div>
                         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <div className="text-[11px] font-medium text-gray-500">Avg Watch Time</div>
-                            <div className="mt-1 text-xl font-bold text-gray-900">
+                            <div className="text-xs font-medium text-gray-500">Avg Watch Time</div>
+                            <div className="mt-1 text-xl font-semibold text-gray-900">
                                 {summary.ig_reels_avg_watch_time_seconds !== null ? `${summary.ig_reels_avg_watch_time_seconds}s` : '—'}
                             </div>
-                            <div className="text-[11px] text-gray-400">Per view average</div>
+                            <div className="text-xs text-gray-500">Per view average</div>
                         </div>
                         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <div className="text-[11px] font-medium text-gray-500">Total Watch Time</div>
-                            <div className="mt-1 text-xl font-bold text-gray-900">
+                            <div className="text-xs font-medium text-gray-500">Total Watch Time</div>
+                            <div className="mt-1 text-xl font-semibold text-gray-900">
                                 {summary.ig_reels_video_view_total_time_seconds !== null
                                     ? `${Math.round(summary.ig_reels_video_view_total_time_seconds).toLocaleString()}s`
                                     : '—'}
                             </div>
-                            <div className="text-[11px] text-gray-400">Includes replays</div>
+                            <div className="text-xs text-gray-500">Includes replays</div>
                         </div>
                         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <div className="text-[11px] font-medium text-gray-500">Avg % Watched</div>
-                            <div className="mt-1 text-xl font-bold text-gray-900">
+                            <div className="text-xs font-medium text-gray-500">Avg % Watched</div>
+                            <div className="mt-1 text-xl font-semibold text-gray-900">
                                 {summary.completion_ratio !== null ? `${(summary.completion_ratio * 100).toFixed(1)}%` : '—'}
                             </div>
-                            <div className="text-[11px] text-gray-400">Avg watch / reel length</div>
+                            <div className="text-xs text-gray-500">Avg watch / reel length</div>
                         </div>
                     </div>
             )}
@@ -222,7 +222,7 @@ export default function VideoRetentionCard({ accountId, videoId, platform, durat
                         </svg>
                     </div>
 
-                    {platform === 'instagram' && <p className="text-[11px] text-gray-500">{data?.note}</p>}
+                    {platform === 'instagram' && <p className="text-xs text-gray-500">{data?.note}</p>}
 
                     {hovered && (
                         <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-xs text-indigo-900">

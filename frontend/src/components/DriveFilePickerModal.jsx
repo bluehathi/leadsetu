@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
+import Icon from './icons';
 
 const SLIDE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
 
@@ -111,7 +112,7 @@ export default function DriveFilePickerModal({
     });
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4">
             <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-xl">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 sm:px-5 sm:py-3.5">
                     <div>
@@ -140,7 +141,7 @@ export default function DriveFilePickerModal({
                                     setFolderError('');
                                     setShowNewFolder((v) => !v);
                                 }}
-                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                                className="btn btn-sm btn-secondary"
                             >
                                 + New Folder
                             </button>
@@ -150,7 +151,7 @@ export default function DriveFilePickerModal({
                                 type="button"
                                 onClick={() => refreshMut.mutate()}
                                 disabled={refreshMut.isPending}
-                                className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-gray-50 disabled:opacity-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 {refreshMut.isPending ? 'Refreshing…' : 'Refresh'}
                             </button>
@@ -164,7 +165,7 @@ export default function DriveFilePickerModal({
                                     const { url } = await socialApi.getDriveOAuthUrl();
                                     window.location.href = url;
                                 }}
-                                className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+                                className="btn btn-sm btn-primary"
                             >
                                 Reconnect Drive
                             </button>
@@ -172,7 +173,7 @@ export default function DriveFilePickerModal({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded-lg border px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-50"
+                            className="btn btn-sm btn-secondary"
                         >
                             {mode === 'slides' ? 'Done' : 'Close'}
                         </button>
@@ -190,14 +191,14 @@ export default function DriveFilePickerModal({
                                 const { url } = await socialApi.getDriveOAuthUrl();
                                 window.location.href = url;
                             }}
-                            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+                            className="btn btn-sm btn-primary"
                         >
                             Connect Google Drive
                         </button>
                     </div>
                 ) : !isLocked ? (
                     <div className="p-8 text-center space-y-2">
-                        <p className="text-sm font-semibold text-amber-800">🔒 Google Drive Folder Lock Required</p>
+                        <p className="text-sm font-semibold text-amber-800">Google Drive Folder Lock Required</p>
                         <p className="text-xs text-gray-600">
                             Go to the <strong>Google Drive</strong> tab in Growth Studio and select &amp; lock a folder first. All Drive features are disabled until a folder is locked.
                         </p>
@@ -208,7 +209,7 @@ export default function DriveFilePickerModal({
                             <div className="flex flex-wrap items-center gap-1.5">
                                 {isLocked ? (
                                     <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-                                        🔒 Locked to {status.default_folder_name}
+                                        Locked to {status.default_folder_name}
                                     </span>
                                 ) : (
                                     <>
@@ -243,7 +244,7 @@ export default function DriveFilePickerModal({
                                                         : 'bg-white border text-gray-700 hover:bg-gray-100'
                                                 }`}
                                             >
-                                                {status.default_folder_id === fav.id ? '★ ' : '📁 '}
+                                                {status.default_folder_id === fav.id ? '★ ' : ''}
                                                 {fav.name}
                                             </button>
                                         ))}
@@ -255,7 +256,7 @@ export default function DriveFilePickerModal({
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Search Drive…"
-                                className="w-48 rounded-lg border bg-white px-2.5 py-1 text-xs"
+                                className="control w-48"
                             />
                         </div>
 
@@ -263,7 +264,7 @@ export default function DriveFilePickerModal({
                             <div className="flex flex-wrap items-center gap-1">
                                 {breadcrumbs.map((b, idx) => (
                                     <span key={b.id || 'root'} className="flex items-center gap-1">
-                                        {idx > 0 && <span className="text-gray-400">/</span>}
+                                        {idx > 0 && <span className="text-gray-500">/</span>}
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -284,7 +285,7 @@ export default function DriveFilePickerModal({
                                         onSelect({ id: currentFolder.id, name: currentFolder.name });
                                         onClose();
                                     }}
-                                    className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+                                    className="btn btn-sm btn-primary"
                                 >
                                     ✓ Link This Folder
                                 </button>
@@ -299,13 +300,13 @@ export default function DriveFilePickerModal({
                                         value={newFolderName}
                                         onChange={(e) => setNewFolderName(e.target.value)}
                                         placeholder={`New folder inside ${currentFolder.name}…`}
-                                        className="min-w-0 flex-1 rounded-lg border bg-white px-2.5 py-1.5 text-xs"
+                                        className="control min-w-0 flex-1"
                                     />
                                     <button
                                         type="button"
                                         disabled={!newFolderName.trim() || createFolderMut.isPending}
                                         onClick={() => createFolderMut.mutate()}
-                                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                        className="btn btn-sm btn-primary"
                                     >
                                         {createFolderMut.isPending ? 'Creating…' : 'Create & Link'}
                                     </button>
@@ -322,7 +323,7 @@ export default function DriveFilePickerModal({
                                 <div className="space-y-4">
                                     {mode !== 'folder' && items.some((f) => f.is_folder) && (
                                         <div>
-                                            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                                            <div className="mb-1.5 text-xs font-semibold text-gray-500">
                                                 Folders (click to open)
                                             </div>
                                             <div className="flex flex-wrap gap-1.5">
@@ -336,11 +337,11 @@ export default function DriveFilePickerModal({
                                                                 setSearch('');
                                                                 setBreadcrumbs([...breadcrumbs, { id: folder.id, name: folder.name }]);
                                                             }}
-                                                            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:border-indigo-300 hover:bg-indigo-50"
+                                                            className="btn btn-sm btn-secondary"
                                                         >
-                                                            <span>📁</span>
+                                                            <Icon name="folder" className="h-4 w-4 text-gray-500" />
                                                             <span className="max-w-[200px] truncate">{folder.name}</span>
-                                                            <span className="text-gray-400">→</span>
+                                                            <span className="text-gray-500">→</span>
                                                         </button>
                                                     ))}
                                             </div>
@@ -382,11 +383,11 @@ export default function DriveFilePickerModal({
                                                 <img
                                                     src={file.thumbnail_url}
                                                     alt=""
-                                                    className="h-12 w-20 flex-shrink-0 rounded object-cover border"
+                                                    className="h-12 w-20 shrink-0 rounded object-cover border"
                                                 />
                                             ) : (
-                                                <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 text-lg">
-                                                    {file.is_folder ? '📁' : mode === 'video' || file.is_video ? '🎬' : '🖼️'}
+                                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-lg">
+                                                    <Icon name={file.is_folder ? 'folder' : mode === 'video' || file.is_video ? 'film' : 'image'} className="h-5 w-5 text-gray-500" />
                                                 </div>
                                             )}
                                             <div className="min-w-0 flex-1">
@@ -403,7 +404,7 @@ export default function DriveFilePickerModal({
                                                         onSelect(file);
                                                         onClose();
                                                     }}
-                                                    className="flex-shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                                                    className="btn btn-sm btn-secondary shrink-0"
                                                 >
                                                     Select
                                                 </button>

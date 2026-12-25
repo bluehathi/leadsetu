@@ -8,6 +8,8 @@ import CarouselSlides, { MAX_SLIDES } from './CarouselSlides';
 import DriveFilePickerModal from './DriveFilePickerModal';
 import PlatformPreviewCard from './PlatformPreviewCard';
 import { useMe } from '../hooks/useMe';
+import Icon, { PLATFORM_LABELS, PlatformIcon } from './icons';
+import { Badge, EmptyState, FilterPill, IconButton, Notice, Segmented } from './studio';
 
 const STAGES = [
     { id: 'all', label: 'All' },
@@ -18,23 +20,9 @@ const STAGES = [
     { id: 'published', label: 'Published' },
 ];
 
-const PRODUCTION_STAGES = [
-    { id: 'script', label: '📝 Script', badge: 'bg-slate-100 text-slate-700' },
-    { id: 'voiceover', label: '🎙️ Voiceover', badge: 'bg-violet-100 text-violet-800' },
-    { id: 'video', label: '🎬 Video', badge: 'bg-blue-100 text-blue-800' },
-    { id: 'thumbnail', label: '🖼️ Thumbnail', badge: 'bg-amber-100 text-amber-800' },
-    { id: 'ready', label: '✅ Ready', badge: 'bg-green-100 text-green-800' },
-    { id: 'hold', label: '⏸️ Hold', badge: 'bg-yellow-100 text-yellow-800' },
-    { id: 'dropped', label: '🗑️ Dropped', badge: 'bg-red-100 text-red-700' },
-];
+const PRODUCTION_STAGES = ['script', 'voiceover', 'video', 'thumbnail', 'ready', 'hold', 'dropped'].map((id) => ({ id }));
 
-const prodStageMeta = (stage) => PRODUCTION_STAGES.find((s) => s.id === stage) || PRODUCTION_STAGES[0];
-
-const scoreBadge = (score) => {
-    if (score >= 80) return 'bg-green-100 text-green-800';
-    if (score >= 50) return 'bg-yellow-100 text-yellow-800';
-    return 'bg-red-100 text-red-800';
-};
+const CONTENT_TYPE_LABELS = { video: 'Video', short: 'Short', reel: 'Reel', carousel: 'Carousel', post: 'Post' };
 
 function formatFileBytes(bytes) {
     if (!bytes) return null;
@@ -51,13 +39,6 @@ function formatFileBytes(bytes) {
 const isPublishing = (item) => ['queued', 'publishing'].includes(item.publish_state);
 // "Publish" is offered only when nothing is on its way out or waiting for a decision.
 const canPublish = (item) => !isPublishing(item) && item.publish_state !== 'needs_review';
-
-const platformBadge = (platform) =>
-    platform === 'youtube'
-        ? 'bg-red-100 text-red-700'
-        : platform === 'facebook'
-            ? 'bg-blue-100 text-blue-700'
-            : 'bg-pink-100 text-pink-700';
 
 export default function ContentPlannerTab({
     accounts,
@@ -81,7 +62,6 @@ export default function ContentPlannerTab({
     const [formTab, setFormTab] = useState('basics');
     const [showCrossPost, setShowCrossPost] = useState(false);
     const [drawerOpen, setDrawerOpen] = useState(false);
-    const [expandedSeoId, setExpandedSeoId] = useState(null);
     const [search, setSearch] = useState(() => localStorage.getItem('leadsetu_planner_search') || '');
 
     useEffect(() => {
@@ -605,23 +585,225 @@ export default function ContentPlannerTab({
         });
     };
 
+    const renderActions = (item) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+            {canManage ? (
+                <select
+                    value={item.status}
+                    onChange={(e) => statusMut.mutate({ id: item.id, status: e.target.value })}
+                    aria-label="Status"
+                    className="control !min-h-[1.875rem] py-0.5"
+                >
+                    <option value="idea">Idea</option>
+                    <option value="draft">Draft</option>
+                    <option value="scheduled">Scheduled</option>
+                    <option value="published">Published</option>
+                </select>
+            ) : (
+                <Badge className="capitalize">{item.status}</Badge>
+            )}
+            {canManage && item.drive_file_id && item.platform === 'youtube' && !item.youtube_video_id && canPublish(item) && (
+                                            <div className="flex items-center gap-1.5">
+                                                <select
+                                                    value={publishPrivacy[item.id] || 'public'}
+                                                    onChange={(e) => setPublishPrivacy((p) => ({ ...p, [item.id]: e.target.value }))}
+                                                    aria-label="YouTube privacy"
+                                                    className="control !min-h-[1.875rem] py-0.5"
+                                                >
+                                                    <option value="public">Public</option>
+                                                    <option value="unlisted">Unlisted</option>
+                                                    <option value="private">Private</option>
+                                                </select>
+                                                <button
+                                                    onClick={() =>
+                                                        publishMut.mutate({
+                                                            id: item.id,
+                                                            privacy: publishPrivacy[item.id] || 'public',
+                                                        })
+                                                    }
+                                                    disabled={publishMut.isPending}
+                                                    className="btn btn-sm btn-primary"
+                                                >
+                                                    {publishMut.isPending ? 'Uploading…' : 'Publish to YouTube'}
+                                                </button>
+                                            </div>
+                                        )}
+                                        {canManage && (item.content_type === 'carousel' ? item.drive_media?.length >= 2 : item.drive_file_id || item.drive_thumbnail_file_id) && item.platform === 'instagram' && !item.instagram_media_id && canPublish(item) && (
+                                            <button
+                                                onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
+                                                disabled={publishMut.isPending}
+                                                className="btn btn-sm btn-primary"
+                                            >
+                                                {publishMut.isPending ? 'Publishing…' : 'Publish to Instagram'}
+                                            </button>
+                                        )}
+                                        {canManage && item.platform === 'facebook' && !item.published_url && canPublish(item) && (
+                                            <button
+                                                onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
+                                                disabled={publishMut.isPending}
+                                                className="btn btn-sm btn-primary"
+                                            >
+                                                {publishMut.isPending ? 'Publishing…' : 'Publish to Facebook'}
+                                            </button>
+                                        )}
+            {canManage && (
+                <>
+                    <button type="button" onClick={() => { setViewingId(null); startEdit(item); }} className="btn btn-sm btn-secondary"><Icon name="edit" />Edit</button>
+                    {item.status === 'published' && item.platform === 'youtube' && item.youtube_video_id && (
+                        <button type="button" disabled={syncYtMut.isPending} onClick={() => syncYtMut.mutate(item.id)} className="btn btn-sm btn-secondary">
+                            <Icon name="refresh" />{syncYtMut.isPending ? 'Syncing…' : 'Sync to YouTube'}
+                        </button>
+                    )}
+                    {item.status === 'published' && item.platform === 'facebook' && item.published_url && (
+                        <button type="button" disabled={syncFbMut.isPending} onClick={() => syncFbMut.mutate(item.id)} className="btn btn-sm btn-secondary">
+                            <Icon name="refresh" />{syncFbMut.isPending ? 'Syncing…' : 'Sync to Facebook'}
+                        </button>
+                    )}
+                    {item.status === 'published' && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setCommentItem(item);
+                                setCommentText(item.first_comment || '');
+                                setCommentError('');
+                            }}
+                            className="btn btn-sm btn-secondary"
+                        >
+                            <Icon name="comment" />{item.first_comment_id ? 'Edit comment' : 'Post comment'}
+                        </button>
+                    )}
+                    {accounts.length > 1 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setShareItem(item);
+                                setShareTargets([]);
+                                setSharePublishNow(false);
+                                setShareResult(null);
+                            }}
+                            className="btn btn-sm btn-secondary"
+                        >
+                            <Icon name="share" />Share
+                        </button>
+                    )}
+                    <button type="button" disabled={duplicateMut.isPending} onClick={() => duplicateMut.mutate(item.id)} className="btn btn-sm btn-secondary">
+                        <Icon name="copy" />Duplicate
+                    </button>
+                </>
+            )}
+            <Link to={`/social/contents/${item.id}`} onClick={() => setViewingId(null)} className="btn btn-sm btn-ghost"><Icon name="external" />Full page</Link>
+            {canManage && <IconButton icon="trash" danger label="Delete" className="ml-auto" onClick={() => deleteMut.mutate(item.id)} />}
+        </div>
+    );
+
+    const renderDetails = (item) => (
+        <div className="space-y-5">
+            {renderActions(item)}
+            <div className="space-y-2 empty:hidden">
+                                    {isPublishing(item) && (
+                                        <Notice tone="info" role="status">
+                                            {item.publish_state === 'queued' ? 'Queued to publish' : `Publishing to ${PLATFORM_LABELS[item.platform] || item.platform}…`}
+                                        </Notice>
+                                    )}
+                                    {item.publish_state === 'retrying' && (
+                                        <Notice tone="warning" role="status">
+                                            {item.publish_last_error} Trying again
+                                            {item.next_publish_attempt_at &&
+                                                ` at ${new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, timeStyle: 'short' }).format(new Date(item.next_publish_attempt_at))}`}
+                                            . Attempt {item.publish_attempts} of 4 failed.
+                                        </Notice>
+                                    )}
+                                    {item.publish_state === 'needs_review' && (
+                                        <Notice
+                                            tone="warning"
+                                            actions={canManage && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        disabled={resolveMut.isPending}
+                                                        onClick={() => resolveMut.mutate({ id: item.id, isLive: true })}
+                                                        className="btn btn-sm btn-secondary"
+                                                    >
+                                                        It&apos;s live
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={resolveMut.isPending}
+                                                        onClick={() => resolveMut.mutate({ id: item.id, isLive: false })}
+                                                        className="btn btn-sm btn-secondary"
+                                                    >
+                                                        Not live, publish again
+                                                    </button>
+                                                </>
+                                            )}
+                                        >
+                                            <strong>This post may already be live.</strong> Check {item.account?.handle || item.platform} before
+                                            publishing again. {item.publish_last_error}
+                                        </Notice>
+                                    )}
+                                    {item.publish_error && item.publish_state !== 'needs_review' && (
+                                        <Notice
+                                            tone="danger"
+                                            actions={canManage && (
+                                                <button
+                                                    type="button"
+                                                    disabled={publishMut.isPending}
+                                                    onClick={() =>
+                                                        publishMut.mutate({
+                                                            id: item.id,
+                                                            privacy: item.platform === 'youtube' ? (publishPrivacy[item.id] || 'public') : 'public',
+                                                        })
+                                                    }
+                                                    className="btn btn-sm btn-danger-solid"
+                                                >
+                                                    {publishMut.isPending ? 'Retrying…' : 'Retry publish'}
+                                                </button>
+                                            )}
+                                        >
+                                            <strong>Publish failed.</strong> {item.publish_error}
+                                        </Notice>
+                                    )}
+                                    {item.first_comment_error && <Notice tone="warning">Comment error: {item.first_comment_error}</Notice>}
+                                    {item.status === 'scheduled' && (
+                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                            {Array.isArray(item.pre_publish_issues) && item.pre_publish_issues.length > 0 ? (
+                                                <Notice tone="warning" className="w-full">Pre-publish check: {item.pre_publish_issues.join(' · ')}</Notice>
+                                            ) : item.pre_publish_checked_at ? (
+                                                <Badge tone="success" icon="check">Ready to publish</Badge>
+                                            ) : null}
+                                            <button
+                                                type="button"
+                                                onClick={() => preCheckMut.mutate(item.id)}
+                                                disabled={preCheckMut.isPending}
+                                                className="link disabled:opacity-50"
+                                            >
+                                                {preCheckMut.isPending ? 'Checking…' : 'Check it is ready to publish'}
+                                            </button>
+                                        </div>
+                                    )}
+            </div>
+            <ContentViewBody item={item} workspaceTz={workspaceTz} canManage={canManage} hideAlerts />
+        </div>
+    );
+
+    // On wide screens the list always has a post open beside it.
+    const paneItem = viewingItem || paginatedContents[0] || null;
+
     return (
-        <div className="space-y-4">
+        <div>
             {canManage && drawerOpen && (
-                <div className="fixed inset-0 z-40 flex justify-end bg-black/40 backdrop-blur-[1px]">
+                <div className="fixed inset-0 z-40 flex justify-end bg-gray-900/45">
                     <form
                         onSubmit={handleSubmit}
-                        className="flex h-full w-full max-w-xl flex-col justify-between overflow-y-auto bg-white p-6 shadow-2xl"
+                        className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl"
                     >
-                        <div className="space-y-4">
-                            <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+                            <div className="flex items-start justify-between gap-2">
                                 <div>
-                                    <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
-                                        <span>{editingId ? 'Edit Planned Content' : 'Plan New Content'}</span>
+                                    <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
+                                        <span>{editingId ? 'Edit content' : 'Plan content'}</span>
                                         {editingId && (
-                                            <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-mono font-semibold text-gray-700">
-                                                #{editingId}
-                                            </span>
+                                            <span className="text-sm font-normal text-gray-500">#{editingId}</span>
                                         )}
                                     </h2>
                                     <p className="text-xs text-gray-500">Draft, schedule, or link Drive. Ask Claude to write titles and captions.</p>
@@ -630,74 +812,55 @@ export default function ContentPlannerTab({
                                     <button
                                         type="button"
                                         onClick={() => setDrawerOpen(false)}
-                                        className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-500 hover:bg-gray-50"
+                                        aria-label="Close"
+                                        className="btn btn-icon btn-ghost"
                                     >
-                                        ✕
+                                        <Icon name="close" />
                                     </button>
                                 </div>
                             </div>
 
                             {isPublishedIgLocked && (
-                                <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                                    🔒 This Instagram post is already published. Instagram API does not allow editing live captions, media, or covers, so updating is disabled.
-                                </div>
+                                <Notice tone="warning" icon="lock">This Instagram post is already published. Instagram API does not allow editing live captions, media, or covers, so updating is disabled.</Notice>
                             )}
 
                             {errorMsg && (
-                                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                                    {errorMsg}
-                                </div>
+                                <Notice tone="danger">{errorMsg}</Notice>
                             )}
 
                             {/* Composer Section Tabs */}
-                            <div className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 text-xs font-medium sm:grid-cols-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setFormTab('basics')}
-                                    className={`rounded-lg py-1.5 transition ${formTab === 'basics' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                        }`}
-                                >
-                                    1. Basics
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setFormTab('seo')}
-                                    className={`rounded-lg py-1.5 transition ${formTab === 'seo' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                        }`}
-                                >
-                                    2. SEO &amp; Copy
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setFormTab('media')}
-                                    className={`rounded-lg py-1.5 transition ${formTab === 'media' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                        }`}
-                                >
-                                    3. Media
-                                    {(contentForm.drive_file_id || contentForm.drive_folder_id || contentForm.first_comment) && (
-                                        <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-indigo-600 align-middle" />
-                                    )}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setFormTab('preview')}
-                                    className={`rounded-lg py-1.5 transition ${formTab === 'preview' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                                        }`}
-                                >
-                                    4. Preview
-                                </button>
+                            <div className="flex gap-5 border-b border-gray-200">
+                                {[
+                                    ['basics', 'Basics'],
+                                    ['seo', 'SEO & copy'],
+                                    ['media', 'Media'],
+                                    ['preview', 'Preview'],
+                                ].map(([id, label]) => (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        onClick={() => setFormTab(id)}
+                                        aria-current={formTab === id ? 'step' : undefined}
+                                        className={`-mb-px flex min-h-10 items-center gap-1.5 border-b-2 text-sm font-medium transition ${formTab === id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-600 hover:text-gray-900'}`}
+                                    >
+                                        {label}
+                                        {id === 'media' && (contentForm.drive_file_id || contentForm.drive_folder_id || contentForm.first_comment) && (
+                                            <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" title="Has media" />
+                                        )}
+                                    </button>
+                                ))}
                             </div>
 
                             {formTab === 'basics' && (
                                 <div className="space-y-3">
                                     <div>
                                         <div className="mb-1 flex items-center justify-between">
-                                            <label className="text-xs font-medium text-gray-700">Channel</label>
+                                            <label className="field-label !mb-0">Channel</label>
                                             {!editingId && accounts.length > 1 && (
                                                 <button
                                                     type="button"
                                                     onClick={() => setShowCrossPost((v) => !v)}
-                                                    className="text-[11px] font-medium text-indigo-600 hover:underline"
+                                                    className="text-xs font-medium text-indigo-600 hover:underline"
                                                 >
                                                     {showCrossPost
                                                         ? 'Hide cross-post'
@@ -720,12 +883,12 @@ export default function ContentPlannerTab({
                                                     content_type: acc?.platform === 'instagram' ? 'reel' : acc?.platform === 'facebook' ? 'post' : 'video',
                                                 });
                                             }}
-                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                            className="control w-full"
                                         >
                                             {accounts.length === 0 && <option value="">No channels connected</option>}
                                             {accounts.map((a) => (
                                                 <option key={a.id} value={a.id}>
-                                                    [{a.platform.toUpperCase()}] {a.account_name} ({a.handle})
+                                                    {PLATFORM_LABELS[a.platform] || a.platform}: {a.account_name} ({a.handle})
                                                 </option>
                                             ))}
                                         </select>
@@ -743,7 +906,7 @@ export default function ContentPlannerTab({
                                                                         .filter((id) => String(id) !== String(effectiveAccountId));
                                                                     setExtraAccountIds((prev) => Array.from(new Set([...prev, ...ids])));
                                                                 }}
-                                                                className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                                                                className="btn btn-sm btn-secondary"
                                                             >
                                                                 + Brand: {b.name}
                                                             </button>
@@ -766,9 +929,7 @@ export default function ContentPlannerTab({
                                                                             )
                                                                         }
                                                                     />
-                                                                    <span className={`rounded px-1 text-[10px] font-semibold uppercase ${platformBadge(a.platform)}`}>
-                                                                        {a.platform.slice(0, 2)}
-                                                                    </span>
+                                                                    <PlatformIcon platform={a.platform} />
                                                                     <span className="max-w-[120px] truncate">{a.account_name}</span>
                                                                 </label>
                                                             );
@@ -779,10 +940,10 @@ export default function ContentPlannerTab({
                                     </div>
 
                                     {selectedAccount && (
-                                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-900">
+                                        <div className="rounded-lg bg-gray-100 px-3 py-2.5 text-xs text-gray-600">
                                             <div className="flex items-center justify-between gap-2">
-                                                <span className="font-semibold">
-                                                    ⚡ {selectedAccount.platform.toUpperCase()} Strategy
+                                                <span className="font-semibold text-gray-900">
+                                                    {PLATFORM_LABELS[selectedAccount.platform] || selectedAccount.platform} strategy
                                                 </span>
                                                 {activeStrategy && (
                                                     <button
@@ -805,20 +966,20 @@ export default function ContentPlannerTab({
                                                                 };
                                                             })
                                                         }
-                                                        className="rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-700"
+                                                        className="btn btn-sm btn-secondary"
                                                     >
-                                                        Apply Defaults
+                                                        Apply defaults
                                                     </button>
                                                 )}
                                             </div>
-                                            <div className="mt-1 text-amber-800">
+                                            <div className="mt-1">
                                                 {activeStrategy ? (
                                                     <>
-                                                        <strong>{activeStrategy.goal}</strong> · {activeStrategy.cadence}
+                                                        <span className="text-gray-800">{activeStrategy.goal}</span> · {activeStrategy.cadence}
                                                         {activeStrategy.best_times?.length > 0 && ` · Best: ${activeStrategy.best_times.join(', ')}`}
                                                     </>
                                                 ) : (
-                                                    <>Configure this channel’s custom strategy in Channels &amp; Brands → ⚡ Strategy.</>
+                                                    <>Configure this channel’s custom strategy in Channels, under Strategy.</>
                                                 )}
                                             </div>
                                         </div>
@@ -826,8 +987,8 @@ export default function ContentPlannerTab({
 
                                     <div>
                                         <div className="mb-1 flex justify-between text-xs">
-                                            <label className="font-medium text-gray-700">Title / Headline</label>
-                                            <span className={contentForm.title.length >= 35 && contentForm.title.length <= 70 ? 'text-green-600' : 'text-gray-400'}>
+                                            <label className="field-label !mb-0">Title</label>
+                                            <span className={contentForm.title.length >= 35 && contentForm.title.length <= 70 ? 'text-green-700' : 'text-gray-500'}>
                                                 {contentForm.title.length} / 35–70 chars
                                             </span>
                                         </div>
@@ -836,17 +997,17 @@ export default function ContentPlannerTab({
                                             placeholder="Write a clickable title with your keyword…"
                                             value={contentForm.title}
                                             onChange={(e) => setContentForm({ ...contentForm, title: e.target.value })}
-                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                            className="control w-full"
                                         />
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-3">
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Format</label>
+                                            <label className="field-label">Format</label>
                                             <select
                                                 value={contentForm.content_type}
                                                 onChange={(e) => setContentForm({ ...contentForm, content_type: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                                className="control w-full"
                                             >
                                                 <option value="video">YouTube Video</option>
                                                 <option value="short">YouTube Short</option>
@@ -856,11 +1017,11 @@ export default function ContentPlannerTab({
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Stage (Post)</label>
+                                            <label className="field-label">Status</label>
                                             <select
                                                 value={contentForm.status}
                                                 onChange={(e) => setContentForm({ ...contentForm, status: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                                className="control w-full"
                                             >
                                                 <option value="idea">Idea</option>
                                                 <option value="competitor_idea">Competitor Idea</option>
@@ -872,33 +1033,33 @@ export default function ContentPlannerTab({
                                     </div>
 
                                     <div>
-                                        <label className="mb-1 block text-xs font-medium text-gray-700">Notes (Internal)</label>
+                                        <label className="field-label">Internal notes</label>
                                         <textarea
                                             rows={3}
                                             placeholder="e.g. Part 2 waits for Part 1"
                                             value={contentForm.notes || ''}
                                             onChange={(e) => setContentForm({ ...contentForm, notes: e.target.value })}
-                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            className="control w-full"
                                         />
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-3">
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Target Keyword</label>
+                                            <label className="field-label">Target keyword</label>
                                             <input
                                                 placeholder="e.g. krishna motivation"
                                                 value={contentForm.target_keyword}
                                                 onChange={(e) => setContentForm({ ...contentForm, target_keyword: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                                className="control w-full"
                                             />
                                         </div>
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Schedule Date</label>
+                                            <label className="field-label">Schedule date</label>
                                             <input
                                                 type="datetime-local"
                                                 value={contentForm.scheduled_at || ''}
                                                 onChange={(e) => setContentForm({ ...contentForm, scheduled_at: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                                className="control w-full"
                                             />
                                         </div>
                                     </div>
@@ -911,15 +1072,15 @@ export default function ContentPlannerTab({
                                             className="mt-0.5"
                                         />
                                         <div>
-                                            <div className="font-semibold text-gray-800">🤖 AI-generated / Altered content label</div>
-                                            <div className="text-[11px] text-gray-500">
+                                            <div className="font-semibold text-gray-800">AI-generated or altered content</div>
+                                            <div className="text-xs text-gray-500">
                                                 Applies YouTube’s Altered Content label (also editable live via Sync to YT) and Instagram’s AI Info label on publish.
                                             </div>
                                         </div>
                                     </label>
 
                                     {selectedPlatform === 'instagram' && ['reel', 'video'].includes(contentForm.content_type) && (
-                                        <div className="space-y-2 rounded-xl border border-pink-200 bg-pink-50/50 p-3 text-xs">
+                                        <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-100 p-3 text-xs">
                                             <label className="flex cursor-pointer items-start gap-2.5">
                                                 <input
                                                     type="checkbox"
@@ -934,23 +1095,23 @@ export default function ContentPlannerTab({
                                                     className="mt-0.5"
                                                 />
                                                 <div>
-                                                    <div className="font-semibold text-gray-800">🧪 Publish as Trial Reel</div>
-                                                    <div className="text-[11px] text-gray-500">
+                                                    <div className="font-semibold text-gray-800">Publish as a trial reel</div>
+                                                    <div className="text-xs text-gray-500">
                                                         Shown to non-followers first to test hook &amp; retention (requires IG account Trial Reels eligibility).
                                                     </div>
                                                 </div>
                                             </label>
                                             {contentForm.is_trial_reel && (
                                                 <div className="pl-6">
-                                                    <label className="mb-1 block text-[11px] font-medium text-gray-700">
-                                                        Graduation Strategy
+                                                    <label className="field-label">
+                                                        Graduation strategy
                                                     </label>
                                                     <select
                                                         value={contentForm.trial_graduation_strategy || 'SS_PERFORMANCE'}
                                                         onChange={(e) =>
                                                             setContentForm({ ...contentForm, trial_graduation_strategy: e.target.value })
                                                         }
-                                                        className="w-full rounded-lg border border-pink-200 bg-white px-2.5 py-1.5 text-xs"
+                                                        className="control w-full"
                                                     >
                                                         <option value="SS_PERFORMANCE">Auto-graduate by performance (SS_PERFORMANCE)</option>
                                                         <option value="MANUAL">Manual graduation in Instagram app (MANUAL)</option>
@@ -965,19 +1126,19 @@ export default function ContentPlannerTab({
                             {formTab === 'seo' && (
                                 <div className="space-y-3">
                                     <div>
-                                        <label className="mb-1 block text-xs font-medium text-gray-700">Opening Hook (first 3–15 sec)</label>
+                                        <label className="field-label">Opening hook (first 3–15 sec)</label>
                                         <input
                                             placeholder="What grabs the viewer immediately?"
                                             value={contentForm.hook}
                                             onChange={(e) => setContentForm({ ...contentForm, hook: e.target.value })}
-                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                            className="control w-full"
                                         />
                                     </div>
 
                                     <div>
                                         <div className="mb-1 flex justify-between text-xs">
-                                            <label className="font-medium text-gray-700">Description / Caption</label>
-                                            <span className={contentForm.description.length >= 120 ? 'text-green-600' : 'text-gray-400'}>
+                                            <label className="field-label !mb-0">Description or caption</label>
+                                            <span className={contentForm.description.length >= 120 ? 'text-green-700' : 'text-gray-500'}>
                                                 {contentForm.description.length} chars (120+ ideal)
                                             </span>
                                         </div>
@@ -986,27 +1147,27 @@ export default function ContentPlannerTab({
                                             placeholder="Video description, timestamps, links…"
                                             value={contentForm.description}
                                             onChange={(e) => setContentForm({ ...contentForm, description: e.target.value })}
-                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                            className="control w-full"
                                         />
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-3">
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Tags (comma-separated)</label>
+                                            <label className="field-label">Tags (comma-separated)</label>
                                             <input
                                                 placeholder="tag1, tag2, tag3"
                                                 value={contentForm.tagsText}
                                                 onChange={(e) => setContentForm({ ...contentForm, tagsText: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                                className="control w-full"
                                             />
                                         </div>
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Hashtags</label>
+                                            <label className="field-label">Hashtags</label>
                                             <input
                                                 placeholder="#shorts #motivation"
                                                 value={contentForm.hashtagsText}
                                                 onChange={(e) => setContentForm({ ...contentForm, hashtagsText: e.target.value })}
-                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                                className="control w-full"
                                             />
                                         </div>
                                     </div>
@@ -1022,25 +1183,25 @@ export default function ContentPlannerTab({
                                                 <button
                                                     type="button"
                                                     onClick={() => setDrivePickerMode('folder')}
-                                                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50"
+                                                    className="btn btn-sm btn-secondary"
                                                 >
-                                                    📁 {contentForm.drive_folder_id ? 'Change Folder' : 'Link Folder'}
+                                                    <Icon name="folder" />{contentForm.drive_folder_id ? 'Change folder' : 'Link folder'}
                                                 </button>
                                                 {!hideSingleMedia && (
                                                     <>
                                                         <button
                                                             type="button"
                                                             onClick={() => setDrivePickerMode('video')}
-                                                            className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                                                            className="btn btn-sm btn-secondary"
                                                         >
-                                                            🎬 {contentForm.drive_file_id ? 'Change Video' : 'Select Video'}
+                                                            <Icon name="film" />{contentForm.drive_file_id ? 'Change video' : 'Select video'}
                                                         </button>
                                                         <button
                                                             type="button"
                                                             onClick={() => setDrivePickerMode('image')}
-                                                            className="rounded-lg border border-green-200 bg-white px-2.5 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
+                                                            className="btn btn-sm btn-secondary"
                                                         >
-                                                            🖼️ {contentForm.drive_thumbnail_file_id ? 'Change Thumb' : 'Select Thumb'}
+                                                            <Icon name="image" />{contentForm.drive_thumbnail_file_id ? 'Change thumbnail' : 'Select thumbnail'}
                                                         </button>
                                                     </>
                                                 )}
@@ -1057,18 +1218,16 @@ export default function ContentPlannerTab({
                                         )}
 
                                         {contentForm.drive_folder_id && (
-                                            <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
-                                                <span className="truncate">
-                                                    📁 {contentForm.drive_folder_name || contentForm.drive_folder_id}
-                                                </span>
-                                                <div className="ml-2 flex items-center gap-2 flex-shrink-0">
+                                            <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-800">
+                                                <span className="flex min-w-0 items-center gap-2"><Icon name="folder" className="h-4 w-4 text-gray-500" /><span className="truncate">{contentForm.drive_folder_name || contentForm.drive_folder_id}</span></span>
+                                                <div className="ml-2 flex items-center gap-2 shrink-0">
                                                     <a
                                                         href={`https://drive.google.com/drive/folders/${contentForm.drive_folder_id}`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        className="text-amber-800 underline"
+                                                        className="text-indigo-700 underline"
                                                     >
-                                                        Open ↗
+                                                                    Open
                                                     </a>
                                                     <button
                                                         type="button"
@@ -1079,7 +1238,7 @@ export default function ContentPlannerTab({
                                                                 drive_folder_name: null,
                                                             }))
                                                         }
-                                                        className="text-amber-700 hover:underline"
+                                                        className="text-indigo-700 hover:underline"
                                                     >
                                                         Clear
                                                     </button>
@@ -1088,8 +1247,8 @@ export default function ContentPlannerTab({
                                         )}
 
                                         {!hideSingleMedia && contentForm.drive_file_name && (
-                                            <div className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900">
-                                                <span className="truncate">🎬 {contentForm.drive_file_name}</span>
+                                            <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-800">
+                                                <span className="flex min-w-0 items-center gap-2"><Icon name="film" className="h-4 w-4 text-gray-500" /><span className="truncate">{contentForm.drive_file_name}</span></span>
                                                 <button
                                                     type="button"
                                                     onClick={() =>
@@ -1110,20 +1269,20 @@ export default function ContentPlannerTab({
 
                                         {!hideSingleMedia && (contentForm.drive_thumbnail_name || contentForm.drive_thumbnail_file_id) && (
                                             <div className="space-y-1.5">
-                                                <div className="flex items-center justify-between gap-2.5 rounded-lg border border-green-200 bg-green-50 p-2 text-xs text-green-900">
+                                                <div className="flex items-center justify-between gap-2.5 rounded-lg border border-gray-200 bg-white p-2 text-xs text-gray-800">
                                                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                                                         {contentForm.drive_thumbnail_url && (
                                                             <img
                                                                 src={contentForm.drive_thumbnail_url}
                                                                 alt="Thumbnail preview"
-                                                                className="h-12 w-20 flex-shrink-0 rounded border border-green-200 object-cover bg-white"
+                                                                className="h-12 w-20 shrink-0 rounded border border-gray-200 object-cover bg-white"
                                                             />
                                                         )}
                                                         <div className="min-w-0">
                                                             <div className="truncate font-medium">
-                                                                🖼️ {contentForm.drive_thumbnail_name || 'Attached Drive Thumbnail'}
+                                                                {contentForm.drive_thumbnail_name || 'Attached Drive Thumbnail'}
                                                             </div>
-                                                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-green-700">
+                                                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
                                                                 {contentForm.drive_thumbnail_mime && (
                                                                     <span className="uppercase">
                                                                         {contentForm.drive_thumbnail_mime.replace('image/', '')}
@@ -1139,7 +1298,7 @@ export default function ContentPlannerTab({
                                                                         rel="noreferrer"
                                                                         className="underline hover:text-green-900"
                                                                     >
-                                                                        Open in Drive ↗
+                                                                        Open in Drive
                                                                     </a>
                                                                 )}
                                                             </div>
@@ -1158,18 +1317,18 @@ export default function ContentPlannerTab({
                                                                 drive_thumbnail_web_url: null,
                                                             }))
                                                         }
-                                                        className="flex-shrink-0 text-green-700 hover:underline"
+                                                        className="shrink-0 text-indigo-700 hover:underline"
                                                     >
                                                         Clear
                                                     </button>
                                                 </div>
                                                 {selectedPlatform === 'youtube' && contentForm.drive_thumbnail_size > 2 * 1024 * 1024 && (
-                                                    <p className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
-                                                        ⚠ File exceeds YouTube’s 2 MB custom thumbnail limit ({formatFileBytes(contentForm.drive_thumbnail_size)}). Upload may be rejected.
+                                                    <p className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+                                                        File exceeds YouTube’s 2 MB custom thumbnail limit ({formatFileBytes(contentForm.drive_thumbnail_size)}). Upload may be rejected.
                                                     </p>
                                                 )}
                                                 {selectedPlatform === 'youtube' && contentForm.content_type === 'short' && (
-                                                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                                                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
                                                         Note: YouTube Shorts do not display custom uploaded thumbnails via API (YouTube only uses them for standard long-form videos; Shorts use a video frame).
                                                     </p>
                                                 )}
@@ -1179,8 +1338,8 @@ export default function ContentPlannerTab({
 
                                     <div className="space-y-1.5 rounded-xl border border-gray-200 bg-gray-50 p-3">
                                         <div className="flex items-center justify-between">
-                                            <label className="text-xs font-medium text-gray-700">First Comment (Auto-posted)</label>
-                                            <label className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                                            <label className="field-label !mb-0">First comment (posted automatically)</label>
+                                            <label className="flex items-center gap-1.5 text-xs text-gray-600">
                                                 <input
                                                     type="checkbox"
                                                     checked={contentForm.pin_first_comment ?? true}
@@ -1194,7 +1353,7 @@ export default function ContentPlannerTab({
                                             placeholder="Write the first comment to post automatically after publishing…"
                                             value={contentForm.first_comment || ''}
                                             onChange={(e) => setContentForm({ ...contentForm, first_comment: e.target.value })}
-                                            className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                                            className="w-full card px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                                         />
                                     </div>
                                 </div>
@@ -1206,20 +1365,20 @@ export default function ContentPlannerTab({
 
                         </div>
 
-                        <div className="mt-4 flex gap-2 border-t border-gray-100 pt-4">
+                        <div className="flex gap-2 border-t border-gray-200 px-6 py-4">
                             <button
                                 type="submit"
                                 disabled={createMut.isPending || updateMut.isPending || isPublishedIgLocked}
                                 title={isPublishedIgLocked ? 'Published Instagram posts cannot be updated' : undefined}
-                                className="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="btn btn-primary flex-1"
                             >
                                 {editingId
                                     ? updateMut.isPending
                                         ? 'Updating…'
-                                        : 'Update Content'
+                                        : 'Save changes'
                                     : createMut.isPending
                                         ? 'Saving…'
-                                        : 'Save to Planner'}
+                                        : 'Save to planner'}
                             </button>
                             <button
                                 type="button"
@@ -1228,7 +1387,7 @@ export default function ContentPlannerTab({
                                     setDrawerOpen(false);
                                     setContentForm({ ...emptyContent, social_account_id: effectiveAccountId });
                                 }}
-                                className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
+                                className="btn btn-secondary"
                             >
                                 Cancel
                             </button>
@@ -1237,78 +1396,68 @@ export default function ContentPlannerTab({
                 </div>
             )}
 
-            <div className="space-y-4">
+            <div>
+                <div className="space-y-3 border-b border-gray-200 bg-white px-4 py-3">
                 {syncStatus && (
-                    <div
-                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs ${syncStatus.type === 'error'
-                                ? 'border-red-200 bg-red-50 text-red-700'
-                                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                            }`}
-                    >
-                        <span>{syncStatus.text}</span>
-                        <button type="button" onClick={() => setSyncStatus(null)} className="ml-3 font-semibold opacity-70 hover:opacity-100">
-                            ✕
-                        </button>
-                    </div>
+                    <Notice tone={syncStatus.type === 'error' ? 'danger' : 'success'} onDismiss={() => setSyncStatus(null)}>{syncStatus.text}</Notice>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-gray-200 bg-white p-3.5 shadow-sm">
-                    <div className="flex flex-wrap gap-1">
-                        {STAGES.map((s) => (
-                            <button
-                                key={s.id}
-                                onClick={() => setStageFilter(s.id)}
-                                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${stageFilter === s.id
-                                    ? 'bg-indigo-600 text-white shadow-sm'
-                                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                    }`}
-                            >
-                                {s.label} ({stageCounts[s.id] ?? 0})
-                            </button>
-                        ))}
-                        {failedCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setFailedOnly((v) => !v)}
-                                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${failedOnly
-                                    ? 'bg-red-600 text-white shadow-sm'
-                                    : 'bg-red-50 text-red-700 hover:bg-red-100'
-                                    }`}
-                            >
-                                ⚠ Failed ({failedCount})
-                            </button>
-                        )}
-                        {trialCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setTrialOnly((v) => !v)}
-                                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${trialOnly
-                                    ? 'bg-pink-600 text-white shadow-sm'
-                                    : 'bg-pink-50 text-pink-700 hover:bg-pink-100'
-                                    }`}
-                            >
-                                🧪 Trial Reels ({trialCount})
-                            </button>
-                        )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative min-w-52 flex-1 sm:max-w-xs">
+                        <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                         <input
                             type="search"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
+                            aria-label="Search title or keyword"
                             placeholder="Search title or keyword…"
-                            className="w-44 rounded-lg border border-gray-200 px-3 py-1 text-xs focus:border-indigo-500 focus:outline-none"
+                            className="control w-full pl-9"
                         />
-                        <select
-                            value={sortBy}
-                            onChange={(e) => setSortBy(e.target.value)}
-                            aria-label="Sort Content"
-                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700"
-                        >
-                            <option value="newest">Sort: Newest</option>
-                            <option value="most_viewed">Sort: Most Viewed</option>
-                            <option value="highest_seo">Sort: Highest SEO</option>
-                            <option value="scheduled_soon">Sort: Scheduled Soon</option>
-                        </select>
+                    </div>
+                    <select
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value)}
+                        aria-label="Sort Content"
+                        className="control"
+                    >
+                        <option value="newest">Newest first</option>
+                        <option value="most_viewed">Most viewed</option>
+                        <option value="highest_seo">Highest SEO</option>
+                        <option value="scheduled_soon">Scheduled soon</option>
+                    </select>
+                    <Segmented
+                        label="View"
+                        value={viewMode}
+                        onChange={setViewMode}
+                        options={[
+                            { id: 'list', label: 'List', icon: 'list' },
+                            { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+                        ]}
+                    />
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                        {canManage && accounts.some((a) => a.platform === 'youtube') && (
+                            <button
+                                type="button"
+                                disabled={importYtMut.isPending}
+                                onClick={() => importYtMut.mutate()}
+                                title="Import and update videos from YouTube"
+                                className="btn btn-secondary"
+                            >
+                                <PlatformIcon platform="youtube" decorative />
+                                {importYtMut.isPending ? 'Syncing…' : 'Sync videos'}
+                            </button>
+                        )}
+                        {canManage && accounts.some((a) => a.platform === 'instagram') && (
+                            <button
+                                type="button"
+                                disabled={importIgMut.isPending}
+                                onClick={() => importIgMut.mutate()}
+                                title="Import and update media from Instagram"
+                                className="btn btn-secondary"
+                            >
+                                <PlatformIcon platform="instagram" decorative />
+                                {importIgMut.isPending ? 'Syncing…' : 'Sync media'}
+                            </button>
+                        )}
                         {canManage && (
                             <button
                                 type="button"
@@ -1318,66 +1467,51 @@ export default function ContentPlannerTab({
                                     setContentForm({ ...emptyContent, social_account_id: effectiveAccountId });
                                     setDrawerOpen(true);
                                 }}
-                                className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+                                className="btn btn-primary"
                             >
-                                + Plan Content
+                                <Icon name="plus" />Plan content
                             </button>
                         )}
-                        {canManage && accounts.some((a) => a.platform === 'youtube') && (
-                            <button
-                                type="button"
-                                disabled={importYtMut.isPending}
-                                onClick={() => importYtMut.mutate()}
-                                className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
-                            >
-                                {importYtMut.isPending ? 'Syncing YT…' : '↻ Sync YT Videos'}
-                            </button>
-                        )}
-                        {canManage && accounts.some((a) => a.platform === 'instagram') && (
-                            <button
-                                type="button"
-                                disabled={importIgMut.isPending}
-                                onClick={() => importIgMut.mutate()}
-                                className="rounded-lg border border-pink-200 bg-pink-50 px-2.5 py-1 text-xs font-medium text-pink-700 hover:bg-pink-100 disabled:opacity-50"
-                            >
-                                {importIgMut.isPending ? 'Syncing IG…' : '↻ Sync IG Media'}
-                            </button>
-                        )}
-                        {trialComparison && (
-                            <div className="w-full rounded-xl border border-pink-100 bg-pink-50/60 px-3.5 py-2 text-xs text-pink-950 flex flex-wrap items-center gap-3">
-                                <span className="font-semibold">🧪 Trial Reels vs Regular Reels (Published):</span>
-                                <span>
-                                    Trial ({trialComparison.trialCount}): <strong>{trialComparison.trialAvgViews.toLocaleString()}</strong> avg views ·{' '}
-                                    <strong>{trialComparison.trialAvgLikes.toLocaleString()}</strong> avg likes
-                                </span>
-                                <span className="text-pink-300">|</span>
-                                <span>
-                                    Regular ({trialComparison.regularCount}): <strong>{trialComparison.regularAvgViews.toLocaleString()}</strong> avg views ·{' '}
-                                    <strong>{trialComparison.regularAvgLikes.toLocaleString()}</strong> avg likes
-                                </span>
-                            </div>
-                        )}
-                        <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">
-                            <button
-                                type="button"
-                                onClick={() => setViewMode('list')}
-                                className={`rounded-md px-2.5 py-1 font-medium ${viewMode === 'list' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'}`}
-                            >
-                                List
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setViewMode('calendar')}
-                                className={`rounded-md px-2.5 py-1 font-medium ${viewMode === 'calendar' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'}`}
-                            >
-                                Calendar
-                            </button>
-                        </div>
                     </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-1">
+                    {STAGES.map((s) => (
+                        <FilterPill key={s.id} active={stageFilter === s.id} onClick={() => setStageFilter(s.id)} count={stageCounts[s.id] ?? 0}>
+                            {s.label}
+                        </FilterPill>
+                    ))}
+                    {(failedCount > 0 || trialCount > 0) && <span className="mx-1.5 h-5 w-px bg-gray-300" />}
+                    {failedCount > 0 && (
+                        <FilterPill active={failedOnly} onClick={() => setFailedOnly((v) => !v)} count={failedCount} tone="danger" icon="alert">
+                            Failed
+                        </FilterPill>
+                    )}
+                    {trialCount > 0 && (
+                        <FilterPill active={trialOnly} onClick={() => setTrialOnly((v) => !v)} count={trialCount} icon="flask">
+                            Trial reels
+                        </FilterPill>
+                    )}
+                </div>
+
+                {trialComparison && (
+                    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                        <span className="font-medium text-gray-800">Published reels, average</span>
+                        <span>
+                            Trial ({trialComparison.trialCount}): <strong className="text-gray-900">{trialComparison.trialAvgViews.toLocaleString()}</strong> views,{' '}
+                            <strong className="text-gray-900">{trialComparison.trialAvgLikes.toLocaleString()}</strong> likes
+                        </span>
+                        <span>
+                            Regular ({trialComparison.regularCount}): <strong className="text-gray-900">{trialComparison.regularAvgViews.toLocaleString()}</strong> views,{' '}
+                            <strong className="text-gray-900">{trialComparison.regularAvgLikes.toLocaleString()}</strong> likes
+                        </span>
+                    </p>
+                )}
+
+                </div>
+
                 {viewMode === 'calendar' ? (
-                    <ContentCalendarView
+                    <div className="p-4"><ContentCalendarView
                         contents={filteredContents}
                         bestTimes={bestTimes}
                         timezone={workspaceTz}
@@ -1392,456 +1526,63 @@ export default function ContentPlannerTab({
                                 privacy: item.platform === 'youtube' ? (publishPrivacy[item.id] || 'public') : 'public',
                             })
                         }
-                    />
+                    /></div>
                 ) : filteredContents.length === 0 ? (
-                    <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">
-                        No planned content in this stage yet. Use the planner on the left or import a video from the Google Drive tab!
-                    </div>
+                    <div className="p-4"><EmptyState icon="calendar" title="No planned content here yet">
+                        Use Plan content to add a post, or import a video from the Google Drive tab.
+                    </EmptyState></div>
                 ) : (
-                    <div className="space-y-3">
-                        {paginatedContents.map((item) => (
-                            <div key={item.id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-indigo-200">
-                                <div className="flex flex-wrap items-start justify-between gap-4">
-                                    {(item.thumbnail_url || item.drive_thumbnail_meta?.thumbnail_url) && (
-                                        <img
-                                            src={item.thumbnail_url || item.drive_thumbnail_meta?.thumbnail_url}
-                                            alt=""
-                                            className="h-20 w-36 flex-shrink-0 rounded-xl border border-gray-100 object-cover"
-                                        />
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-gray-600">
-                                                #{item.id}
-                                            </span>
-                                            <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${platformBadge(item.platform)}`}>
-                                                {item.platform} · {item.content_type}
-                                            </span>
-                                            {item.contains_ai_content && (
-                                                <span className="rounded bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-700">
-                                                    🤖 AI Label
-                                                </span>
-                                            )}
-                                            {item.platform === 'instagram' && item.is_trial_reel && (
-                                                <span
-                                                    className="rounded bg-pink-50 px-2 py-0.5 text-[11px] font-medium text-pink-700"
-                                                    title={`Trial Reel graduation: ${item.trial_graduation_strategy || 'SS_PERFORMANCE'}`}
-                                                >
-                                                    🧪 Trial Reel ({item.trial_graduation_strategy === 'MANUAL' ? 'Manual' : 'Auto'})
-                                                </span>
-                                            )}
-                                            {canManage ? (
-                                                <select
-                                                    value={item.status}
-                                                    onChange={(e) => statusMut.mutate({ id: item.id, status: e.target.value })}
-                                                    className="rounded border bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-700"
-                                                >
-                                                    <option value="idea">Idea</option>
-                                                    <option value="draft">Draft</option>
-                                                    <option value="scheduled">Scheduled</option>
-                                                    <option value="published">Published</option>
-                                                </select>
-                                            ) : (
-                                                <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{item.status}</span>
-                                            )}
-                                            <span className="text-xs text-gray-500">{item.account?.handle}</span>
-                                            {item.scheduled_at && (
-                                                <span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
-                                                    📅 {new Intl.DateTimeFormat(undefined, {
-                                                        timeZone: workspaceTz,
-                                                        dateStyle: 'medium',
-                                                        timeStyle: 'short',
-                                                    }).format(new Date(item.scheduled_at))} ({workspaceTz})
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        <h3 className="mt-1.5 text-base font-semibold text-gray-900">
+                    <div className="xl:flex">
+                        <div className="xl:sticky xl:top-14 xl:flex xl:h-[calc(100vh-3.5rem)] xl:w-[420px] xl:shrink-0 xl:flex-col xl:border-r xl:border-gray-200">
+                            <ul className="divide-y divide-gray-200 bg-white xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
+                                {paginatedContents.map((item) => {
+                                    const selected = paneItem?.id === item.id;
+                                    const when = item.scheduled_at || item.published_at;
+                                    return (
+                                        <li key={item.id}>
                                             <button
                                                 type="button"
                                                 onClick={() => setViewingId(item.id)}
-                                                className="text-left hover:text-indigo-700 hover:underline"
+                                                aria-current={selected || undefined}
+                                                className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-gray-50 ${selected ? 'xl:bg-indigo-50 xl:shadow-[inset_3px_0_0_#2450c8]' : ''}`}
                                             >
-                                                {item.title}
-                                            </button>
-                                        </h3>
-                                        {item.target_keyword && (
-                                            <p className="mt-0.5 text-xs text-gray-500">Keyword: {item.target_keyword}</p>
-                                        )}
-                                        {item.hook && <p className="mt-1 text-xs text-gray-600">Hook: {item.hook}</p>}
-
-                                        {item.drive_file_name && (
-                                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-indigo-700">
-                                                <span>🎬 Drive: {item.drive_file_name}</span>
-                                                {item.drive_file_url && (
-                                                    <a href={item.drive_file_url} target="_blank" rel="noreferrer" className="hover:underline">
-                                                        Open ↗
-                                                    </a>
-                                                )}
-                                            </div>
-                                        )}
-                                        {item.notes && (
-                                            <div className="mt-1.5 whitespace-pre-line rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700">
-                                                📌 <span className="font-medium">Notes:</span> {item.notes}
-                                            </div>
-                                        )}
-                                        {item.drive_folder_id && (
-                                            <div className="mt-1 text-xs text-amber-700">
-                                                📁 Drive Folder:{' '}
-                                                <a
-                                                    href={`https://drive.google.com/drive/folders/${item.drive_folder_id}`}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="font-medium underline"
-                                                >
-                                                    {item.drive_folder_name || item.drive_folder_id} ↗
-                                                </a>
-                                            </div>
-                                        )}
-                                        {item.status === 'published' && (item.views_count > 0 || item.likes_count > 0 || item.comments_count > 0) && (
-                                            <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-medium text-gray-600">
-                                                <span className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">👁️ {(item.views_count || 0).toLocaleString()}</span>
-                                                <span className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">👍 {(item.likes_count || 0).toLocaleString()}</span>
-                                                <span className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">💬 {(item.comments_count || 0).toLocaleString()}</span>
-                                                {item.reposts_count != null && (
-                                                    <span title="Reposts" className="rounded bg-gray-100 px-2 py-0.5 tabular-nums">🔁 {item.reposts_count.toLocaleString()}</span>
-                                                )}
-                                            </div>
-                                        )}
-                                        {item.youtube_video_id && (
-                                            <div className="mt-1 text-xs text-green-700">
-                                                ✅ Published on YouTube:{' '}
-                                                <a
-                                                    href={`https://www.youtube.com/watch?v=${item.youtube_video_id}`}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="font-medium underline"
-                                                >
-                                                    Watch ↗
-                                                </a>
-                                            </div>
-                                        )}
-                                        {item.instagram_media_id && (
-                                            <div className="mt-1 text-xs text-pink-700">
-                                                ✅ Published on Instagram
-                                                {item.published_url && (
-                                                    <>
-                                                        :{' '}
-                                                        <a
-                                                            href={item.published_url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                            className="font-medium underline"
-                                                        >
-                                                            View ↗
-                                                        </a>
-                                                    </>
-                                                )}
-                                            </div>
-                                        )}
-                                        {item.platform === 'facebook' && item.published_url && (
-                                            <div className="mt-1 text-xs text-blue-700">
-                                                ✅ Published on Facebook:{' '}
-                                                <a
-                                                    href={item.published_url}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="font-medium underline"
-                                                >
-                                                    View ↗
-                                                </a>
-                                            </div>
-                                        )}
-                                        {isPublishing(item) && (
-                                            <div role="status" className="mt-1 rounded bg-blue-50 px-2.5 py-1.5 text-xs text-blue-800">
-                                                {item.publish_state === 'queued' ? 'Queued to publish' : `Publishing to ${item.platform}…`}
-                                            </div>
-                                        )}
-                                        {item.publish_state === 'retrying' && (
-                                            <div role="status" className="mt-1 rounded bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                                                {item.publish_last_error} Trying again
-                                                {item.next_publish_attempt_at &&
-                                                    ` at ${new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, timeStyle: 'short' }).format(new Date(item.next_publish_attempt_at))}`}
-                                                . Attempt {item.publish_attempts} of 4 failed.
-                                            </div>
-                                        )}
-                                        {item.publish_state === 'needs_review' && (
-                                            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                                                <span>
-                                                    <strong>This post may already be live.</strong> Check {item.account?.handle || item.platform} before
-                                                    publishing again. {item.publish_last_error}
+                                                <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100 text-gray-500">
+                                                    {(item.thumbnail_url || item.drive_thumbnail_meta?.thumbnail_url)
+                                                        ? <img src={item.thumbnail_url || item.drive_thumbnail_meta?.thumbnail_url} alt="" className="h-full w-full object-cover" />
+                                                        : <Icon name={['post', 'carousel'].includes(item.content_type) ? 'image' : 'film'} className="h-5 w-5" />}
                                                 </span>
-                                                {canManage && (
-                                                    <span className="flex gap-1.5">
-                                                        <button
-                                                            type="button"
-                                                            disabled={resolveMut.isPending}
-                                                            onClick={() => resolveMut.mutate({ id: item.id, isLive: true })}
-                                                            className="rounded border border-amber-400 bg-white px-2 py-0.5 text-[11px] font-semibold hover:bg-amber-100 disabled:opacity-50"
-                                                        >
-                                                            It&apos;s live
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            disabled={resolveMut.isPending}
-                                                            onClick={() => resolveMut.mutate({ id: item.id, isLive: false })}
-                                                            className="rounded bg-amber-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
-                                                        >
-                                                            Not live, publish again
-                                                        </button>
-                                                    </span>
-                                                )}
-                                            </div>
-                                        )}
-                                        {item.publish_error && item.publish_state !== 'needs_review' && (
-                                            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
-                                                <span>⚠ Publish failed: {item.publish_error}</span>
-                                                {canManage && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={publishMut.isPending}
-                                                        onClick={() =>
-                                                            publishMut.mutate({
-                                                                id: item.id,
-                                                                privacy: item.platform === 'youtube' ? (publishPrivacy[item.id] || 'public') : 'public',
-                                                            })
-                                                        }
-                                                        className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                                                    >
-                                                        {publishMut.isPending ? 'Retrying…' : 'Retry Publish'}
-                                                    </button>
-                                                )}
-                                            </div>
-                                        )}
-                                        {item.first_comment && (
-                                            <div className="mt-1.5 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700">
-                                                <span className="font-medium">💬 First Comment:</span> {item.first_comment}
-                                                {item.first_comment_id && <span className="ml-2 text-green-700 font-medium">✓ Posted</span>}
-                                            </div>
-                                        )}
-                                        {item.first_comment_error && (
-                                            <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
-                                                ⚠ Comment error: {item.first_comment_error}
-                                            </div>
-                                        )}
-                                        {item.status === 'scheduled' && (
-                                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                                                {Array.isArray(item.pre_publish_issues) && item.pre_publish_issues.length > 0 ? (
-                                                    <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                                                        ⚠ Pre-publish check: {item.pre_publish_issues.join(' · ')}
-                                                    </div>
-                                                ) : item.pre_publish_checked_at ? (
-                                                    <span className="rounded bg-green-50 px-2 py-0.5 font-medium text-green-700">
-                                                        ✓ Pre-publish ready
-                                                    </span>
-                                                ) : null}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => preCheckMut.mutate(item.id)}
-                                                    disabled={preCheckMut.isPending}
-                                                    className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                                                >
-                                                    {preCheckMut.isPending ? 'Checking…' : 'Check Ready'}
-                                                </button>
-                                            </div>
-                                        )}
-                                        {item.drive_thumbnail_file_id && (
-                                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                                                {item.drive_thumbnail_meta && (
-                                                    <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-700">
-                                                        🖼️ {item.drive_thumbnail_meta.name}
-                                                        {formatFileBytes(item.drive_thumbnail_meta.size)
-                                                            ? ` (${formatFileBytes(item.drive_thumbnail_meta.size)})`
-                                                            : ''}
-                                                    </span>
-                                                )}
-                                                {item.drive_thumbnail_meta?.web_view_url && (
-                                                    <a
-                                                        href={item.drive_thumbnail_meta.web_view_url}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="text-indigo-600 hover:underline"
-                                                    >
-                                                        Drive ↗
-                                                    </a>
-                                                )}
-                                                {item.status === 'published' && (
-                                                    <>
-                                                        {item.thumbnail_status === 'uploaded' && (
-                                                            <span className="rounded bg-green-50 px-2 py-0.5 font-medium text-green-700">
-                                                                ✓ Thumbnail applied
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="line-clamp-2 text-sm font-medium leading-snug text-gray-900">{item.title}</span>
+                                                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
+                                                        <PlatformIcon platform={item.platform} className="h-3.5 w-3.5" />
+                                                        <span>{CONTENT_TYPE_LABELS[item.content_type] || item.content_type}</span>
+                                                        {when && (
+                                                            <span>
+                                                                {new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, day: 'numeric', month: 'short', ...(item.scheduled_at ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(new Date(when))}
                                                             </span>
                                                         )}
-                                                        {item.thumbnail_status === 'ignored_on_short' && (
-                                                            <span
-                                                                className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800"
-                                                                title="YouTube API accepted the thumbnail, but YouTube Shorts only displays a video frame."
-                                                            >
-                                                                Sent (Shorts use video frame)
-                                                            </span>
-                                                        )}
-                                                        {item.thumbnail_status === 'failed' && (
-                                                            <span className="rounded bg-red-50 px-2 py-0.5 font-medium text-red-700">
-                                                                ⚠ Thumbnail failed: {item.thumbnail_error || 'Upload error'}
-                                                            </span>
-                                                        )}
-                                                    </>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => setExpandedSeoId((id) => (id === item.id ? null : item.id))}
-                                            title="Click to toggle SEO breakdown"
-                                            className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${scoreBadge(item.seo_score)}`}
-                                        >
-                                            SEO {item.seo_score}/100 {expandedSeoId === item.id ? '▴' : '▾'}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setViewingId(item.id)}
-                                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                                        >
-                                            View
-                                        </button>
-                                        {canManage && item.drive_file_id && item.platform === 'youtube' && !item.youtube_video_id && canPublish(item) && (
-                                            <div className="flex items-center gap-1">
-                                                <select
-                                                    value={publishPrivacy[item.id] || 'public'}
-                                                    onChange={(e) => setPublishPrivacy((p) => ({ ...p, [item.id]: e.target.value }))}
-                                                    className="rounded border px-1.5 py-1 text-xs"
-                                                >
-                                                    <option value="public">Public</option>
-                                                    <option value="unlisted">Unlisted</option>
-                                                    <option value="private">Private</option>
-                                                </select>
-                                                <button
-                                                    onClick={() =>
-                                                        publishMut.mutate({
-                                                            id: item.id,
-                                                            privacy: publishPrivacy[item.id] || 'public',
-                                                        })
-                                                    }
-                                                    disabled={publishMut.isPending}
-                                                    className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                                                >
-                                                    {publishMut.isPending ? 'Uploading…' : 'Publish to YT'}
-                                                </button>
-                                            </div>
-                                        )}
-                                        {canManage && (item.content_type === 'carousel' ? item.drive_media?.length >= 2 : item.drive_file_id || item.drive_thumbnail_file_id) && item.platform === 'instagram' && !item.instagram_media_id && canPublish(item) && (
-                                            <button
-                                                onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
-                                                disabled={publishMut.isPending}
-                                                className="rounded-lg bg-pink-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-pink-700 disabled:opacity-50"
-                                            >
-                                                {publishMut.isPending ? 'Publishing…' : 'Publish to IG'}
+                                                        {item.status === 'published' && item.views_count > 0 && <span className="tabular-nums">{item.views_count.toLocaleString()} views</span>}
+                                                    </span>
+                                                    {item.publish_error && item.publish_state !== 'needs_review' && <span className="mt-1 flex items-center gap-1 text-xs font-medium text-red-700"><Icon name="alert" className="h-3.5 w-3.5" />Publish failed</span>}
+                                                    {item.publish_state === 'needs_review' && <span className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-800"><Icon name="alert" className="h-3.5 w-3.5" />Needs your check</span>}
+                                                    {isPublishing(item) && <span className="mt-1 flex items-center gap-1 text-xs font-medium text-indigo-700"><Icon name="clock" className="h-3.5 w-3.5" />Publishing…</span>}
+                                                    {item.publish_state === 'retrying' && <span className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-800"><Icon name="clock" className="h-3.5 w-3.5" />Retrying</span>}
+                                                </span>
+                                                <span className="flex shrink-0 flex-col items-end gap-1.5">
+                                                    <Badge tone={{ published: 'success', scheduled: 'accent' }[item.status]}>{STAGES.find((s) => s.id === item.status)?.label.replace(/s$/, '') || item.status}</Badge>
+                                                    <span className="inline-flex items-center gap-1 text-xs tabular-nums text-gray-500" title="SEO score">
+                                                        <span className={`h-1.5 w-1.5 rounded-full ${item.seo_score >= 80 ? 'bg-green-500' : item.seo_score >= 50 ? 'bg-amber-500' : 'bg-red-500'}`} />SEO {item.seo_score}
+                                                    </span>
+                                                </span>
                                             </button>
-                                        )}
-                                        {canManage && item.platform === 'facebook' && !item.published_url && canPublish(item) && (
-                                            <button
-                                                onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
-                                                disabled={publishMut.isPending}
-                                                className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                                            >
-                                                {publishMut.isPending ? 'Publishing…' : 'Publish to FB'}
-                                            </button>
-                                        )}
-                                        {canManage && (
-                                            <>
-                                                {item.status === 'published' && item.platform === 'youtube' && item.youtube_video_id && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={syncYtMut.isPending}
-                                                        onClick={() => syncYtMut.mutate(item.id)}
-                                                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
-                                                    >
-                                                        {syncYtMut.isPending ? 'Syncing…' : '↻ Sync to YT'}
-                                                    </button>
-                                                )}
-                                                {item.status === 'published' && item.platform === 'facebook' && item.published_url && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={syncFbMut.isPending}
-                                                        onClick={() => syncFbMut.mutate(item.id)}
-                                                        className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
-                                                    >
-                                                        {syncFbMut.isPending ? 'Syncing…' : '↻ Sync to FB'}
-                                                    </button>
-                                                )}
-                                                {item.status === 'published' && (
-                                                    <button
-                                                        onClick={() => {
-                                                            setCommentItem(item);
-                                                            setCommentText(item.first_comment || '');
-                                                            setCommentError('');
-                                                        }}
-                                                        className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
-                                                    >
-                                                        {item.first_comment_id ? 'Edit Comment' : 'Post Comment'}
-                                                    </button>
-                                                )}
-                                                {accounts.length > 1 && (
-                                                    <button
-                                                        onClick={() => {
-                                                            setShareItem(item);
-                                                            setShareTargets([]);
-                                                            setSharePublishNow(false);
-                                                            setShareResult(null);
-                                                        }}
-                                                        className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                                                    >
-                                                        ↗ Share
-                                                    </button>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    disabled={duplicateMut.isPending}
-                                                    onClick={() => duplicateMut.mutate(item.id)}
-                                                    className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                                                >
-                                                    Duplicate
-                                                </button>
-                                                <button
-                                                    onClick={() => startEdit(item)}
-                                                    className="rounded-lg border px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    onClick={() => deleteMut.mutate(item.id)}
-                                                    className="text-xs text-red-600 hover:underline"
-                                                >
-                                                    Delete
-                                                </button>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {expandedSeoId === item.id && Array.isArray(item.seo_breakdown) && item.seo_breakdown.length > 0 && (
-                                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-gray-100 pt-3">
-                                        {item.seo_breakdown.map((chk) => (
-                                            <span
-                                                key={chk.key}
-                                                className={`rounded px-2 py-0.5 text-[11px] ${chk.passed ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'
-                                                    }`}
-                                            >
-                                                {chk.passed ? '✓' : '○'} {chk.label} ({chk.points}/{chk.max})
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-3 text-xs text-gray-600 shadow-sm">
-                            <div className="flex items-center gap-2">
-                                <span>
-                                    Showing <strong className="text-gray-900">{startIdx + 1}–{endIdx}</strong> of{' '}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+<div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-white px-4 py-2.5 text-xs text-gray-600">
+                            <div className="flex items-center gap-3">
+                                <span className="tabular-nums">
+                                    <strong className="text-gray-900">{startIdx + 1}–{endIdx}</strong> of{' '}
                                     <strong className="text-gray-900">{filteredContents.length}</strong>
                                 </span>
                                 <select
@@ -1850,7 +1591,8 @@ export default function ContentPlannerTab({
                                         setPageSize(Number(e.target.value));
                                         setPage(1);
                                     }}
-                                    className="rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-700"
+                                    aria-label="Posts per page"
+                                    className="control !min-h-[1.875rem] py-0.5"
                                 >
                                     <option value={10}>10 / page</option>
                                     <option value={20}>20 / page</option>
@@ -1862,23 +1604,29 @@ export default function ContentPlannerTab({
                                     type="button"
                                     disabled={currentPage <= 1}
                                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                    className="rounded-lg border border-gray-200 px-3 py-1 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                                    className="btn btn-sm btn-secondary"
                                 >
-                                    ← Prev
+                                    <Icon name="chevronLeft"  /><span className="sr-only">Previous</span>
                                 </button>
-                                <span className="px-2 font-medium text-gray-800">
-                                    Page {currentPage} of {totalPages}
+                                <span className="px-1 tabular-nums">
+                                    {currentPage} / {totalPages}
                                 </span>
                                 <button
                                     type="button"
                                     disabled={currentPage >= totalPages}
                                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                                    className="rounded-lg border border-gray-200 px-3 py-1 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                                    className="btn btn-sm btn-secondary"
                                 >
-                                    Next →
+                                    <span className="sr-only">Next</span><Icon name="chevronRight" />
                                 </button>
                             </div>
                         </div>
+                        </div>
+                        {paneItem && (
+                            <section aria-label="Selected post" className="hidden min-w-0 flex-1 bg-white px-7 py-5 xl:block">
+                                <div className="mx-auto max-w-3xl">{renderDetails(paneItem)}</div>
+                            </section>
+                        )}
                     </div>
                 )}
             </div>
@@ -1937,25 +1685,26 @@ export default function ContentPlannerTab({
             )}
 
             {shareItem && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4">
                     <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
                         <div className="flex items-start justify-between gap-2">
                             <div>
-                                <h3 className="text-base font-semibold text-gray-900">Share to Other Platforms</h3>
+                                <h3 className="text-base font-semibold text-gray-900">Share to other channels</h3>
                                 <p className="mt-0.5 text-xs text-gray-500 line-clamp-1">{shareItem.title}</p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setShareItem(null)}
-                                className="rounded-lg border px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-50"
+                                aria-label="Close"
+                                className="btn btn-icon btn-ghost"
                             >
-                                Close
+                                <Icon name="close" />
                             </button>
                         </div>
 
                         {brands.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[11px] text-gray-500">Quick select brand:</span>
+                                <span className="text-xs text-gray-500">Quick select brand:</span>
                                 {brands.map((b) => (
                                     <button
                                         key={b.id}
@@ -1966,7 +1715,7 @@ export default function ContentPlannerTab({
                                                 .filter((id) => id !== shareItem.social_account_id);
                                             setShareTargets((prev) => Array.from(new Set([...prev, ...ids])));
                                         }}
-                                        className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                                        className="btn btn-sm btn-secondary"
                                     >
                                         + {b.name}
                                     </button>
@@ -1995,12 +1744,10 @@ export default function ContentPlannerTab({
                                                         )
                                                     }
                                                 />
-                                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${platformBadge(acc.platform)}`}>
-                                                    {acc.platform}
-                                                </span>
+                                                <PlatformIcon platform={acc.platform} />
                                                 <span className="truncate font-medium text-gray-900">{acc.account_name}</span>
                                             </div>
-                                            <span className="text-gray-400">{acc.handle}</span>
+                                            <span className="text-gray-500">{acc.handle}</span>
                                         </label>
                                     );
                                 })}
@@ -2021,7 +1768,7 @@ export default function ContentPlannerTab({
                                     <select
                                         value={shareYtPrivacy}
                                         onChange={(e) => setShareYtPrivacy(e.target.value)}
-                                        className="rounded border bg-white px-2 py-0.5 text-xs"
+                                        className="control"
                                     >
                                         <option value="private">Private</option>
                                         <option value="unlisted">Unlisted</option>
@@ -2035,12 +1782,12 @@ export default function ContentPlannerTab({
                             <div className="space-y-1 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs">
                                 {shareResult.created?.length > 0 && (
                                     <div className="font-medium text-green-700">
-                                        ✓ Shared to {shareResult.created.length} channel(s).{sharePublishNow && ' Publishing in the background.'}
+                                        Shared to {shareResult.created.length} channel(s).{sharePublishNow && ' Publishing in the background.'}
                                     </div>
                                 )}
                                 {shareResult.errors?.map((err, i) => (
                                     <div key={i} className="text-red-600">
-                                        ✕ {err}
+                                        {err}
                                     </div>
                                 ))}
                             </div>
@@ -2050,7 +1797,7 @@ export default function ContentPlannerTab({
                             <button
                                 type="button"
                                 onClick={() => setShareItem(null)}
-                                className="rounded-lg border px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 Cancel
                             </button>
@@ -2067,7 +1814,7 @@ export default function ContentPlannerTab({
                                         },
                                     })
                                 }
-                                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                className="btn btn-sm btn-primary"
                             >
                                 {shareMut.isPending ? 'Sharing…' : `Share (${shareTargets.length})`}
                             </button>
@@ -2077,7 +1824,7 @@ export default function ContentPlannerTab({
             )}
 
             {commentItem && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4">
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -2090,17 +1837,15 @@ export default function ContentPlannerTab({
                     >
                         <div>
                             <h3 className="text-base font-semibold text-gray-900">
-                                {commentItem.first_comment_id ? 'Edit Posted Comment' : 'Post First Comment'}
+                                {commentItem.first_comment_id ? 'Edit comment' : 'Post first comment'}
                             </h3>
                             <p className="mt-0.5 text-xs text-gray-500">
-                                {commentItem.platform.toUpperCase()} · {commentItem.title}
+                                {PLATFORM_LABELS[commentItem.platform] || commentItem.platform} · {commentItem.title}
                             </p>
                         </div>
 
                         {commentError && (
-                            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                                {commentError}
-                            </div>
+                            <Notice tone="danger">{commentError}</Notice>
                         )}
 
                         <textarea
@@ -2109,10 +1854,10 @@ export default function ContentPlannerTab({
                             value={commentText}
                             onChange={(e) => setCommentText(e.target.value)}
                             placeholder="Write your comment…"
-                            className="w-full rounded-lg border px-3 py-2 text-sm"
+                            className="control w-full"
                         />
 
-                        <p className="text-[11px] text-gray-500">
+                        <p className="text-xs text-gray-500">
                             Note: YouTube/Facebook/Instagram APIs do not support programmatic pinning — click Pin in the platform app if needed.
                         </p>
 
@@ -2120,16 +1865,16 @@ export default function ContentPlannerTab({
                             <button
                                 type="button"
                                 onClick={() => setCommentItem(null)}
-                                className="rounded-lg border px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                                className="btn btn-sm btn-secondary"
                             >
                                 Cancel
                             </button>
                             <button
                                 type="submit"
                                 disabled={commentMut.isPending}
-                                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                className="btn btn-sm btn-primary"
                             >
-                                {commentMut.isPending ? 'Saving…' : commentItem.first_comment_id ? 'Update Comment' : 'Post Comment'}
+                                {commentMut.isPending ? 'Saving…' : commentItem.first_comment_id ? 'Update comment' : 'Post comment'}
                             </button>
                         </div>
                     </form>
@@ -2137,59 +1882,33 @@ export default function ContentPlannerTab({
             )}
 
             {viewingItem && (
-                <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
+                <div className={`fixed inset-0 z-40 flex justify-end bg-gray-900/45 ${viewMode === 'list' ? 'xl:hidden' : ''}`}>
                     <div
                         className="absolute inset-0"
                         onClick={() => setViewingId(null)}
                     />
-                    <div className="relative flex h-full w-full max-w-2xl flex-col bg-gray-50 shadow-2xl">
+                    <div className="relative flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-5 py-3.5">
                             <div className="flex items-center gap-2 min-w-0">
                                 <h2 className="truncate text-base font-semibold text-gray-900">
-                                    View Planned Content
+                                    Content details
                                 </h2>
-                                <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-xs font-semibold text-gray-600">
-                                    #{viewingItem.id}
-                                </span>
+                                <span className="text-sm text-gray-500">#{viewingItem.id}</span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                                <Link
-                                    to={`/social/contents/${viewingItem.id}`}
-                                    onClick={() => setViewingId(null)}
-                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
-                                >
-                                    Open Full View ↗
-                                </Link>
-                                {canManage && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            const itemToEdit = viewingItem;
-                                            setViewingId(null);
-                                            startEdit(itemToEdit);
-                                        }}
-                                        className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                                    >
-                                        Edit
-                                    </button>
-                                )}
                                 <button
                                     type="button"
                                     onClick={() => setViewingId(null)}
                                     aria-label="Close view drawer"
-                                    className="rounded-lg px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                                    className="btn btn-icon btn-ghost"
                                 >
-                                    ✕
+                                    <Icon name="close" />
                                 </button>
                             </div>
                         </div>
 
                         <div className="flex-1 overflow-y-auto p-5">
-                            <ContentViewBody
-                                item={viewingItem}
-                                workspaceTz={workspaceTz}
-                                canManage={canManage}
-                            />
+                            {renderDetails(viewingItem)}
                         </div>
                     </div>
                 </div>

@@ -8,7 +8,7 @@ export default function GoogleAuthButton({ mode = 'login', label = 'Continue wit
             <button
                 type="button"
                 onClick={startGoogleAuth}
-                className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm transition hover:bg-gray-50"
+                className="btn btn-secondary w-full"
             >
                 <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -33,7 +33,7 @@ export default function GoogleAuthButton({ mode = 'login', label = 'Continue wit
 
             <div className="relative flex items-center">
                 <div className="flex-grow border-t border-gray-200" />
-                <span className="mx-3 text-xs uppercase tracking-wider text-gray-400">or</span>
+                <span className="mx-3 text-xs capitalize text-gray-500">or</span>
                 <div className="flex-grow border-t border-gray-200" />
             </div>
         </div>

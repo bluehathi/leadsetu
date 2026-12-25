@@ -28,7 +28,7 @@ export default function BestTimesHeatmap({ brandFilter, platformFilter }) {
     const topSlots = data?.top_slots ?? [];
 
     if (isLoading) {
-        return <div className="rounded-2xl border border-gray-200 bg-white p-4 text-xs text-gray-500 shadow-sm">Loading Best Posting Times heatmap…</div>;
+        return <div className="card p-4 text-xs text-gray-500 shadow-sm">Loading Best Posting Times heatmap…</div>;
     }
 
     if (slots.length === 0) {
@@ -60,7 +60,7 @@ export default function BestTimesHeatmap({ brandFilter, platformFilter }) {
     };
 
     return (
-        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h3 className="text-sm font-semibold text-gray-900">Best Posting Times Heatmap (Median)</h3>
@@ -70,11 +70,11 @@ export default function BestTimesHeatmap({ brandFilter, platformFilter }) {
                 </div>
                 {topSlots.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-medium text-gray-500">Top:</span>
+                        <span className="text-xs font-medium text-gray-500">Top:</span>
                         {topSlots.slice(0, 3).map((s) => (
                             <span
                                 key={s.label}
-                                className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700"
+                                className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700"
                             >
                                 ★ {s.label}
                                 {s.median_views !== null ? ` (${s.median_views.toLocaleString()})` : ''}
@@ -89,7 +89,7 @@ export default function BestTimesHeatmap({ brandFilter, platformFilter }) {
                     <div className="grid gap-1" style={{ gridTemplateColumns: `48px repeat(${hoursToShow.length}, minmax(30px, 1fr))` }}>
                         <div />
                         {hoursToShow.map((h) => (
-                            <div key={h} className="text-center text-[10px] font-medium text-gray-500">
+                            <div key={h} className="text-center text-xs font-medium text-gray-500">
                                 {String(h).padStart(2, '0')}h
                             </div>
                         ))}
@@ -109,7 +109,7 @@ export default function BestTimesHeatmap({ brandFilter, platformFilter }) {
                                         type="button"
                                         onMouseEnter={() => slot && setHovered(slot)}
                                         onClick={() => slot && setHovered(slot)}
-                                        className={`h-7 rounded border text-[10px] font-semibold transition ${cellColor(slot)}`}
+                                        className={`h-7 rounded border text-xs font-semibold transition ${cellColor(slot)}`}
                                         title={
                                             slot
                                                 ? `${d.label} ${String(h).padStart(2, '0')}:00 · Median views: ${

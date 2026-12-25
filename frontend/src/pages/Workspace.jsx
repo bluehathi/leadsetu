@@ -99,7 +99,7 @@ export default function Workspace() {
                 )}
             </form>
 
-            <div className="max-w-2xl space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div className="max-w-2xl space-y-4 card p-5">
                 <div>
                     <h2 className="text-lg font-semibold text-gray-900">MCP Server (AI Agent Access)</h2>
                     <p className="mt-1 text-xs text-gray-500">
@@ -117,7 +117,7 @@ export default function Workspace() {
                         <code className="block break-all rounded bg-white px-2.5 py-1.5 font-mono text-gray-900 border">
                             {createdToken.plain_text_token}
                         </code>
-                        <div className="text-[11px] text-green-800">
+                        <div className="text-xs text-green-800">
                             Use header: <code>Authorization: Bearer {createdToken.plain_text_token}</code>
                         </div>
                     </div>
@@ -138,7 +138,7 @@ export default function Workspace() {
                                 value={tokenName}
                                 onChange={(e) => setTokenName(e.target.value)}
                                 placeholder="Token label (e.g. Claude, ChatGPT, Gemini)"
-                                className="flex-1 rounded-lg border px-3 py-2 text-sm"
+                                className="control flex-1"
                             />
                             <Button type="submit" disabled={createMcpToken.isPending}>
                                 {createMcpToken.isPending ? 'Generating…' : 'Generate Token'}
@@ -165,7 +165,7 @@ export default function Workspace() {
                                         <div className="flex items-center gap-2">
                                             <span className="font-medium text-gray-900">{t.name}</span>
                                             <span
-                                                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                                                className={`rounded px-2 py-0.5 text-xs font-medium ${
                                                     hasWrite ? 'bg-indigo-50 text-indigo-700' : 'bg-gray-100 text-gray-600'
                                                 }`}
                                             >
@@ -183,7 +183,7 @@ export default function Workspace() {
                                                 type="button"
                                                 onClick={() => toggleMcpScope.mutate({ id: t.id, allowWrite: !hasWrite })}
                                                 disabled={toggleMcpScope.isPending}
-                                                className="rounded border px-2 py-0.5 text-xs text-indigo-700 hover:bg-indigo-50"
+                                                className="btn btn-sm btn-secondary"
                                             >
                                                 {hasWrite ? 'Set Read-Only' : 'Enable Content Planner'}
                                             </button>

@@ -9,7 +9,7 @@ import { parseApiError } from '../lib/errors';
 import { BodyPreview, CampaignForm } from './Campaigns';
 
 const Stat = ({ label, value }) => (
-    <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-center">
+    <div className="card p-3 text-center">
         <div className="text-2xl font-semibold">{value ?? 0}</div>
         <div className="text-xs text-gray-500">{label}</div>
     </div>
@@ -97,7 +97,7 @@ export default function CampaignDetail() {
 
             <div>
                 <h2 className="mb-2 font-medium">Deliveries</h2>
-                <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div className="overflow-x-auto card">
                     <table className="w-full text-left text-sm">
                         <thead className="border-b bg-gray-50"><tr><th className="px-4 py-2">Recipient</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Sent</th><th className="px-4 py-2">Error</th></tr></thead>
                         <tbody>
