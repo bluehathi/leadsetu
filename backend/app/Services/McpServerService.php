@@ -263,7 +263,7 @@ class McpServerService
                             'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID to link with this content'],
                             'drive_file_id' => ['type' => 'string', 'description' => 'Optional Google Drive video file ID from list_drive_files'],
                             'drive_thumbnail_file_id' => ['type' => 'string', 'description' => 'Optional Google Drive thumbnail image file ID'],
-                            'drive_media_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 20, 'description' => 'Instagram carousel slides: 2-20 Google Drive file IDs in display order (JPG, PNG, WebP, MP4 or MOV). Set content_type to carousel. Instagram crops every slide to the shape of the first one, so use the same size for all, between 4:5 and 1.91:1.'],
+                            'drive_media_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 20, 'description' => 'Google Drive file IDs in display order. For Instagram, set content_type to carousel and give 2-20 slides (JPG, PNG, WebP, MP4 or MOV). Instagram crops every slide to the shape of the first one, so use the same size for all, between 4:5 and 1.91:1. For a Facebook photo post, give 1-20 images (no videos); they replace any attached video.'],
                         ],
                         'required' => ['social_account_id', 'title'],
                     ],
@@ -296,7 +296,7 @@ class McpServerService
                             'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID to link with this content (pass empty string to clear)'],
                             'drive_file_id' => ['type' => 'string'],
                             'drive_thumbnail_file_id' => ['type' => 'string'],
-                            'drive_media_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 20, 'description' => 'Instagram carousel slides: 2-20 Google Drive file IDs in display order (JPG, PNG, WebP, MP4 or MOV). Set content_type to carousel. Instagram crops every slide to the shape of the first one, so use the same size for all, between 4:5 and 1.91:1. Replaces all current slides; an empty list removes them.'],
+                            'drive_media_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 20, 'description' => 'Google Drive file IDs in display order. For Instagram, set content_type to carousel and give 2-20 slides (JPG, PNG, WebP, MP4 or MOV). Instagram crops every slide to the shape of the first one, so use the same size for all, between 4:5 and 1.91:1. For a Facebook photo post, give 1-20 images (no videos); they replace any attached video. Replaces all current slides; an empty list removes them.'],
                         ],
                         'required' => ['content_id'],
                     ],
@@ -435,7 +435,7 @@ class McpServerService
                 ],
                 [
                     'name' => 'publish_content_now',
-                    'description' => 'Immediately publish (or retry publishing) a draft, scheduled, or failed Content Planner item to YouTube, Instagram, or Facebook. Carousels publish in the background: the reply says queued, so check list_content_planner after a minute.',
+                    'description' => 'Immediately publish (or retry publishing) a draft, scheduled, or failed Content Planner item to YouTube, Instagram, or Facebook. Carousels and Facebook posts with several photos publish in the background: the reply says queued, so check list_content_planner after a minute.',
                     'inputSchema' => [
                         'type' => 'object',
                         'properties' => [
@@ -1437,13 +1437,13 @@ class McpServerService
             throw new InvalidArgumentException("privacy_status must be 'public', 'unlisted', or 'private'.");
         }
 
-        if ($content->isCarousel()) {
+        if ($content->usesSlides()) {
             // Uploading many slides can outlast an MCP request.
-            if ($problem = $content->carouselProblem()) {
+            if ($problem = $content->slidesProblem()) {
                 throw new InvalidArgumentException($problem);
             }
             $queued = $this->publisher->queue($content, $privacy);
-            $this->audit->log('social_content_publish_queued', $queued, "MCP queued carousel '{$queued->title}'");
+            $this->audit->log('social_content_publish_queued', $queued, "MCP queued '{$queued->title}'");
 
             return $queued->toArray() + ['note' => 'Publishing in the background. Check list_content_planner in about a minute.'];
         }
@@ -1540,12 +1540,12 @@ class McpServerService
         if (! is_array($args['drive_media_ids'])) {
             throw new InvalidArgumentException('drive_media_ids must be a list of Google Drive file IDs.');
         }
-        if ($args['drive_media_ids'] && $platform !== 'instagram') {
-            throw new InvalidArgumentException('Carousel slides only work on Instagram.');
+        if ($args['drive_media_ids'] && $platform === 'youtube') {
+            throw new InvalidArgumentException('YouTube does not support photo posts. Use drive_file_id for the video.');
         }
         $conn = $args['drive_media_ids'] ? $this->requireDriveConnection() : null;
 
-        return ['drive_media' => $this->driveService->resolveCarouselSlides($conn, $args['drive_media_ids']) ?: null];
+        return ['drive_media' => $this->driveService->resolveSlides($conn, $args['drive_media_ids'], $platform) ?: null];
     }
 
     protected function resolveDriveAttachments(array $args): array

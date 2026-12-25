@@ -83,7 +83,6 @@ export default function ContentPlannerTab({
     }, [stageFilter, failedOnly, viewMode, sortBy, pageSize, search]);
     const [editingId, setEditingId] = useState(null);
     const [trialOnly, setTrialOnly] = useState(false);
-    const [aiSuggestion, setAiSuggestion] = useState(null);
     const [publishPrivacy, setPublishPrivacy] = useState({});
     const [drivePickerMode, setDrivePickerMode] = useState(null);
     const [extraAccountIds, setExtraAccountIds] = useState([]);
@@ -119,6 +118,11 @@ export default function ContentPlannerTab({
     const selectedPlatform = selectedAccount?.platform || contentForm.platform || 'youtube';
     const isCarousel = selectedPlatform === 'instagram' && contentForm.content_type === 'carousel';
     const slides = contentForm.drive_media || [];
+    // A Facebook post has either photos or one video.
+    const isFacebook = selectedPlatform === 'facebook';
+    const hasFbPhotos = isFacebook && slides.length > 0;
+    const showSlides = isCarousel || hasFbPhotos || (isFacebook && contentForm.content_type === 'post' && !contentForm.drive_file_id);
+    const hideSingleMedia = isCarousel || hasFbPhotos;
     const activeStrategy = selectedAccount?.growth_strategy || null;
 
     const splitList = (str) =>
@@ -137,7 +141,6 @@ export default function ContentPlannerTab({
         },
         onSuccess: () => {
             setErrorMsg('');
-            setAiSuggestion(null);
             setExtraAccountIds([]);
             setDrawerOpen(false);
             setContentForm({ ...emptyContent, social_account_id: effectiveAccountId });
@@ -175,7 +178,6 @@ export default function ContentPlannerTab({
             setErrorMsg('');
             setEditingId(null);
             setDrawerOpen(false);
-            setAiSuggestion(null);
             setContentForm({ ...emptyContent, social_account_id: effectiveAccountId });
             onSaved();
         },
@@ -221,11 +223,6 @@ export default function ContentPlannerTab({
         onError: (err) => {
             setSyncStatus({ type: 'error', text: err?.response?.data?.message || 'Pre-publish check failed.' });
         },
-    });
-
-    const optimizeMut = useMutation({
-        mutationFn: socialApi.optimizeContent,
-        onSuccess: (res) => setAiSuggestion(res),
     });
 
     const thumbNotice = (updated) => {
@@ -507,7 +504,7 @@ export default function ContentPlannerTab({
             scheduled_at: localInputToUtcIso(contentForm.scheduled_at),
             drive_folder_id: contentForm.drive_folder_id || null,
             drive_folder_name: contentForm.drive_folder_name || null,
-            ...(isCarousel ? { drive_media_ids: slides.map((slide) => slide.id) } : {}),
+            ...(isCarousel || isFacebook ? { drive_media_ids: slides.map((slide) => slide.id) } : {}),
             ...(contentForm.drive_file_id
                 ? {
                     drive_file_id: contentForm.drive_file_id,
@@ -515,8 +512,10 @@ export default function ContentPlannerTab({
                     drive_file_url: contentForm.drive_file_url,
                     drive_mime_type: contentForm.drive_mime_type,
                 }
+                : editingId
+                ? { drive_file_id: null, drive_file_name: null, drive_file_url: null, drive_mime_type: null }
                 : {}),
-            ...(contentForm.drive_thumbnail_file_id ? { drive_thumbnail_file_id: contentForm.drive_thumbnail_file_id } : {}),
+            ...(contentForm.drive_thumbnail_file_id || editingId ? { drive_thumbnail_file_id: contentForm.drive_thumbnail_file_id || null } : {}),
         };
 
         if (editingId) {
@@ -533,7 +532,6 @@ export default function ContentPlannerTab({
 
     const startEdit = (item) => {
         setEditingId(item.id);
-        setAiSuggestion(null);
         setFormTab('basics');
         setDrawerOpen(true);
         setContentForm({
@@ -588,27 +586,9 @@ export default function ContentPlannerTab({
                                             </span>
                                         )}
                                     </h2>
-                                    <p className="text-xs text-gray-500">Draft, optimize SEO, schedule, or link Drive</p>
+                                    <p className="text-xs text-gray-500">Draft, schedule, or link Drive. Ask Claude to write titles and captions.</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            optimizeMut.mutate({
-                                                platform: contentForm.platform,
-                                                topic: contentForm.title || contentForm.target_keyword || 'Creator Growth',
-                                                title: contentForm.title || 'Untitled Video',
-                                                target_keyword: contentForm.target_keyword || contentForm.title,
-                                                description: contentForm.description,
-                                                hook: contentForm.hook,
-                                                tags: splitList(contentForm.tagsText),
-                                            })
-                                        }
-                                        disabled={optimizeMut.isPending}
-                                        className="rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-purple-700 disabled:opacity-50"
-                                    >
-                                        {optimizeMut.isPending ? 'Optimizing…' : '✨ AI Optimize'}
-                                    </button>
                                     <button
                                         type="button"
                                         onClick={() => setDrawerOpen(false)}
@@ -628,55 +608,6 @@ export default function ContentPlannerTab({
                             {errorMsg && (
                                 <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                                     {errorMsg}
-                                </div>
-                            )}
-
-                            {aiSuggestion && (
-                                <div className="space-y-2 rounded-xl border border-purple-200 bg-purple-50 p-3 text-xs text-purple-900">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-semibold">AI SEO Score Preview: {aiSuggestion.seo_score}/100</span>
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setContentForm((p) => ({
-                                                        ...p,
-                                                        title: aiSuggestion.suggested_titles?.[0] || p.title,
-                                                        description: aiSuggestion.suggested_description || p.description,
-                                                        tagsText: Array.isArray(aiSuggestion.suggested_tags)
-                                                            ? aiSuggestion.suggested_tags.join(', ')
-                                                            : p.tagsText,
-                                                        hashtagsText: Array.isArray(aiSuggestion.suggested_hashtags)
-                                                            ? aiSuggestion.suggested_hashtags.join(' ')
-                                                            : p.hashtagsText,
-                                                    }))
-                                                }
-                                                className="rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-purple-700"
-                                            >
-                                                Apply All
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setAiSuggestion(null)}
-                                                className="text-purple-600 hover:underline"
-                                            >
-                                                ×
-                                            </button>
-                                        </div>
-                                    </div>
-                                    {aiSuggestion.suggested_titles?.length > 0 && (
-                                        <ul className="list-disc space-y-0.5 pl-4">
-                                            {aiSuggestion.suggested_titles.map((t, i) => (
-                                                <li
-                                                    key={i}
-                                                    onClick={() => setContentForm((p) => ({ ...p, title: t }))}
-                                                    className="cursor-pointer hover:underline"
-                                                >
-                                                    {t}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
                                 </div>
                             )}
 
@@ -1046,7 +977,7 @@ export default function ContentPlannerTab({
                                                 >
                                                     📁 {contentForm.drive_folder_id ? 'Change Folder' : 'Link Folder'}
                                                 </button>
-                                                {!isCarousel && (
+                                                {!hideSingleMedia && (
                                                     <>
                                                         <button
                                                             type="button"
@@ -1067,8 +998,9 @@ export default function ContentPlannerTab({
                                             </div>
                                         </div>
 
-                                        {isCarousel && (
+                                        {showSlides && (
                                             <CarouselSlides
+                                                isFacebook={isFacebook}
                                                 slides={slides}
                                                 onChange={(drive_media) => setContentForm((p) => ({ ...p, drive_media }))}
                                                 onAdd={() => setDrivePickerMode('slides')}
@@ -1106,7 +1038,7 @@ export default function ContentPlannerTab({
                                             </div>
                                         )}
 
-                                        {!isCarousel && contentForm.drive_file_name && (
+                                        {!hideSingleMedia && contentForm.drive_file_name && (
                                             <div className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900">
                                                 <span className="truncate">🎬 {contentForm.drive_file_name}</span>
                                                 <button
@@ -1127,7 +1059,7 @@ export default function ContentPlannerTab({
                                             </div>
                                         )}
 
-                                        {!isCarousel && (contentForm.drive_thumbnail_name || contentForm.drive_thumbnail_file_id) && (
+                                        {!hideSingleMedia && (contentForm.drive_thumbnail_name || contentForm.drive_thumbnail_file_id) && (
                                             <div className="space-y-1.5">
                                                 <div className="flex items-center justify-between gap-2.5 rounded-lg border border-green-200 bg-green-50 p-2 text-xs text-green-900">
                                                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -1333,7 +1265,6 @@ export default function ContentPlannerTab({
                                 type="button"
                                 onClick={() => {
                                     setEditingId(null);
-                                    setAiSuggestion(null);
                                     setFormTab('basics');
                                     setContentForm({ ...emptyContent, social_account_id: effectiveAccountId });
                                     setDrawerOpen(true);
@@ -1886,6 +1817,7 @@ export default function ContentPlannerTab({
                     initialFolderId={drivePickerMode !== 'folder' ? contentForm.drive_folder_id : null}
                     initialFolderName={drivePickerMode !== 'folder' ? contentForm.drive_folder_name : null}
                     selectedIds={slides.map((slide) => slide.id)}
+                    photosOnly={isFacebook}
                     onClose={() => setDrivePickerMode(null)}
                     onSelect={(file) => {
                         if (drivePickerMode === 'folder') {

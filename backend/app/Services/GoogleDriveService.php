@@ -25,6 +25,8 @@ class GoogleDriveService
 {
     protected const INSTAGRAM_IMAGE_BYTES = 8_000_000;
 
+    protected const FACEBOOK_IMAGE_BYTES = 10_000_000;
+
     /** Images other than JPEG are converted when Instagram fetches them. */
     protected const CAROUSEL_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
 
@@ -711,7 +713,7 @@ class GoogleDriveService
     {
         $this->assertDriveLocked($driveConn);
         $isCarousel = $content->isCarousel();
-        if ($problem = $content->carouselProblem()) {
+        if ($problem = $content->slidesProblem()) {
             throw PublishException::permanent($problem);
         }
         $fileId = $content->drive_file_id ?: $content->drive_thumbnail_file_id;
@@ -876,6 +878,53 @@ class GoogleDriveService
         return $content->fresh()->load('account:id,platform,account_name,handle');
     }
 
+    protected function slideUrl(SocialContent $content, array $slide, bool $asJpeg): string
+    {
+        return URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(30), [
+            'workspaceId' => $content->workspace_id,
+            'fileId' => $slide['id'],
+        ] + ($asJpeg ? ['format' => 'jpg'] : []));
+    }
+
+    /** A platform error that names the slide it is about. */
+    protected function slideError(SocialContent $content, SocialAccount $account, int $i, Response $resp, string $fallback): PublishException
+    {
+        $error = $this->metaError($resp, $account, $fallback);
+        if (SocialConnectionService::isMetaLoginError($resp)) {
+            return $error;
+        }
+        $label = $account->platform === 'facebook' ? 'Photo' : 'Slide';
+        $message = "{$label} ".($i + 1)." ({$content->drive_media[$i]['name']}): {$error->getMessage()}";
+
+        return $error->kind === PublishException::TEMPORARY ? PublishException::temporary($message) : PublishException::permanent($message);
+    }
+
+    /**
+     * Upload the photos without publishing them. Facebook deletes unused ones after about a day,
+     * so a retry can safely upload them again.
+     *
+     * @return string[] photo IDs in order
+     */
+    protected function uploadFacebookPhotos(SocialContent $content, SocialAccount $account, string $base): array
+    {
+        $ids = [];
+        foreach ($content->drive_media as $i => $slide) {
+            // Facebook takes JPG and PNG up to 10 MB, but not WebP.
+            $asJpeg = ! in_array($slide['mime_type'], ['image/jpeg', 'image/png'], true) || ($slide['size'] ?? 0) > self::FACEBOOK_IMAGE_BYTES;
+            $resp = Http::timeout(60)->post("{$base}/photos", [
+                'url' => $this->slideUrl($content, $slide, $asJpeg),
+                'published' => false,
+                'access_token' => $account->access_token,
+            ]);
+            if (! $resp->successful() || ! $resp->json('id')) {
+                throw $this->slideError($content, $account, $i, $resp, 'Facebook did not accept this photo.');
+            }
+            $ids[] = (string) $resp->json('id');
+        }
+
+        return $ids;
+    }
+
     /**
      * Upload every slide and wait until Instagram has processed them all. Unpublished slides are
      * invisible and expire on their own, so a retry can safely upload them again.
@@ -884,31 +933,18 @@ class GoogleDriveService
      */
     protected function createCarouselSlides(SocialContent $content, SocialAccount $account, string $version): array
     {
-        $fail = function (int $i, Response $resp, string $fallback) use ($account, $content): PublishException {
-            $error = $this->metaError($resp, $account, $fallback);
-            if (SocialConnectionService::isMetaLoginError($resp)) {
-                return $error;
-            }
-            $message = 'Slide '.($i + 1)." ({$content->drive_media[$i]['name']}): {$error->getMessage()}";
-
-            return $error->kind === PublishException::TEMPORARY ? PublishException::temporary($message) : PublishException::permanent($message);
-        };
-
         $ids = [];
         foreach ($content->drive_media as $i => $slide) {
             $isVideo = str_starts_with($slide['mime_type'], 'video/');
             $asJpeg = ! $isVideo && ($slide['mime_type'] !== 'image/jpeg' || ($slide['size'] ?? 0) > self::INSTAGRAM_IMAGE_BYTES);
-            $url = URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(30), [
-                'workspaceId' => $content->workspace_id,
-                'fileId' => $slide['id'],
-            ] + ($asJpeg ? ['format' => 'jpg'] : []));
+            $url = $this->slideUrl($content, $slide, $asJpeg);
 
             $resp = Http::timeout(90)->post("https://graph.facebook.com/{$version}/{$account->external_id}/media", [
                 'is_carousel_item' => true,
                 'access_token' => $account->access_token,
             ] + ($isVideo ? ['media_type' => 'VIDEO', 'video_url' => $url] : ['image_url' => $url]));
             if (! $resp->successful() || ! $resp->json('id')) {
-                throw $fail($i, $resp, 'Instagram did not accept this slide.');
+                throw $this->slideError($content, $account, $i, $resp, 'Instagram did not accept this slide.');
             }
             $ids[$i] = (string) $resp->json('id');
         }
@@ -921,7 +957,7 @@ class GoogleDriveService
                     'access_token' => $account->access_token,
                 ]);
                 if ($resp->failed()) {
-                    throw $fail($i, $resp, 'Could not check this slide.');
+                    throw $this->slideError($content, $account, $i, $resp, 'Could not check this slide.');
                 }
                 $status = $resp->json('status_code');
                 if ($status === 'FINISHED') {
@@ -941,25 +977,25 @@ class GoogleDriveService
     }
 
     /**
-     * Look up Drive files chosen as carousel slides, in the given order.
+     * Look up Drive files chosen as carousel slides or Facebook photos, in the given order.
      *
      * @param string[] $fileIds
      */
-    public function resolveCarouselSlides(?GoogleDriveConnection $conn, array $fileIds): array
+    public function resolveSlides(?GoogleDriveConnection $conn, array $fileIds, string $platform): array
     {
         $fileIds = array_values($fileIds);
         if (! $fileIds) {
             return [];
         }
         if (count($fileIds) > SocialContent::MAX_SLIDES) {
-            throw new InvalidArgumentException('A carousel can have at most '.SocialContent::MAX_SLIDES.' slides.');
+            throw new InvalidArgumentException('A post can have at most '.SocialContent::MAX_SLIDES.' slides or photos.');
         }
         if (! $conn) {
             throw new InvalidArgumentException('Google Drive is not connected.');
         }
         $this->assertDriveLocked($conn);
 
-        return array_map(function ($fileId, int $i) use ($conn) {
+        return array_map(function ($fileId, int $i) use ($conn, $platform) {
             $number = $i + 1;
             $file = $this->findOrFetchFile($conn, (string) $fileId);
             if (! $file) {
@@ -970,6 +1006,10 @@ class GoogleDriveService
             }
             if (! in_array($file->mime_type, self::CAROUSEL_TYPES, true)) {
                 throw new InvalidArgumentException("Slide {$number} ({$file->name}) must be a JPG, PNG, WebP, MP4 or MOV file.");
+            }
+
+            if ($platform === 'facebook' && str_starts_with($file->mime_type, 'video/')) {
+                throw new InvalidArgumentException("{$file->name} is a video. Facebook photo posts can only contain images.");
             }
 
             return ['id' => $file->drive_file_id, 'name' => $file->name, 'mime_type' => $file->mime_type, 'size' => $file->size];
@@ -1026,7 +1066,11 @@ class GoogleDriveService
         );
 
         $fileId = $content->drive_file_id ?: $content->drive_thumbnail_file_id;
-        $isVideo = (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
+        $hasPhotos = $content->usesSlides();
+        if ($problem = $content->slidesProblem()) {
+            throw PublishException::permanent($problem);
+        }
+        $isVideo = ! $hasPhotos && (bool) $content->drive_file_id && str_starts_with((string) ($content->drive_mime_type ?? 'video/'), 'video/');
 
         if ($content->publish_stage === 'submitting') {
             // An earlier attempt was sent but never confirmed. Never send again unless we know it failed.
@@ -1039,7 +1083,13 @@ class GoogleDriveService
         }
 
         $base = "https://graph.facebook.com/{$version}/{$account->external_id}";
-        if ($fileId) {
+        if ($hasPhotos) {
+            $this->assertDriveLocked($driveConn);
+            [$url, $params] = ["{$base}/feed", [
+                'message' => $message,
+                'attached_media' => array_map(fn ($id) => ['media_fbid' => $id], $this->uploadFacebookPhotos($content, $account, $base)),
+            ]];
+        } elseif ($fileId) {
             $this->assertDriveLocked($driveConn);
             $mediaUrl = URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(15), [
                 'workspaceId' => $content->workspace_id,
@@ -1339,7 +1389,7 @@ class GoogleDriveService
         $driveConn = GoogleDriveConnection::withoutGlobalScopes()
             ->where('workspace_id', $content->workspace_id)
             ->first();
-        $needsDrive = $account->platform !== 'facebook' || $content->drive_file_id || $content->drive_thumbnail_file_id;
+        $needsDrive = $account->platform !== 'facebook' || $content->usesSlides() || $content->drive_file_id || $content->drive_thumbnail_file_id;
         if ($needsDrive && ! $driveConn) {
             throw PublishException::permanent('Google Drive is not connected.');
         }

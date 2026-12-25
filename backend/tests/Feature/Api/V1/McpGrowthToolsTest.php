@@ -165,4 +165,52 @@ class McpGrowthToolsTest extends TestCase
 
         $this->assertSame('published', $this->mcp('resolve_publish_review', ['content_id' => $post->id, 'is_live' => true])['status']);
     }
+
+    // ---- writing brief ---------------------------------------------------------------------
+
+    public function test_writing_brief_gives_the_post_and_the_channels_own_evidence(): void
+    {
+        $items = array_map(fn ($i) => ['id' => "p{$i}", 'title' => "Katha {$i}", 'type' => 'short', 'views' => $i * 100, 'published_at' => now()->toIso8601String()], range(1, 9));
+        $account = $this->account(['analytics_cache' => ['recent_items' => [...$items, ['id' => 'x', 'title' => 'Unknown views', 'views' => null]]]]);
+        $other = $this->account(['platform' => 'instagram', 'growth_strategy' => ['title_or_hook_rule' => 'Hindi hook']]);
+        $draft = $this->planned($account, ['status' => 'draft', 'title' => 'Karna ka daan', 'script' => 'Karna ne kavach diya', 'drive_file_name' => 'karna.mp4']);
+        $reel = $this->planned($other, ['status' => 'draft', 'content_type' => 'reel', 'title' => 'Reel']);
+        $live = $this->planned($account, ['status' => 'published', 'title' => 'Live', 'description' => 'Purani katha', 'youtube_video_id' => 'yt1']);
+        foreach ([[$account->id, 'youtube', 'karna story'], [null, 'both', 'mahabharat'], [null, 'instagram', 'reels only'], [$other->id, 'youtube', 'other channel']] as [$id, $platform, $word]) {
+            (new SocialKeyword())->forceFill(['workspace_id' => $this->workspace->id, 'social_account_id' => $id, 'platform' => $platform, 'keyword' => $word])->save();
+        }
+
+        $brief = $this->mcp('get_writing_brief', ['content_ids' => [$draft->id, $reel->id, $live->id]], []);
+        $this->assertSame([$live->id], array_column($brief['skipped'], 'content_id'));
+        $channels = array_column($brief['channels'], null, 'social_account_id');
+        $yt = $channels[$account->id];
+        $this->assertSame(['Karna ne kavach diya', 'karna.mp4'], [$yt['posts_to_write'][0]['script'], $yt['posts_to_write'][0]['file_name']]);
+        $this->assertSame(['Katha 9', 'Katha 8', 'Katha 7', 'Katha 6', 'Katha 5'], array_column($yt['most_viewed_recent_posts'], 'title'));
+        $this->assertSame(['Katha 1', 'Katha 2', 'Katha 3'], array_column($yt['least_viewed_recent_posts'], 'title'));
+        $this->assertSame('Purani katha', $yt['past_captions'][0]['description']);
+        $this->assertContains('Karna ka daan', $yt['titles_already_used']);
+        $this->assertEqualsCanonicalizing(['karna story', 'mahabharat'], array_column($yt['keywords'], 'keyword'));
+        $this->assertTrue($yt['strategy_is_only_a_default']);
+        $this->assertFalse($channels[$other->id]['strategy_is_only_a_default']);
+        $this->assertSame('Hindi hook', $channels[$other->id]['strategy']['title_or_hook_rule']);
+        $this->assertStringContainsString('2200', $channels[$other->id]['how_it_is_published']);
+
+        // For a post that is not in the planner yet.
+        $new = $this->mcp('get_writing_brief', ['social_account_id' => $other->id], []);
+        $this->assertSame([], $new['channels'][0]['most_viewed_recent_posts']);
+        $this->assertArrayNotHasKey('posts_to_write', $new['channels'][0]);
+    }
+
+    public function test_writing_brief_stays_in_the_workspace_and_needs_one_input(): void
+    {
+        $post = $this->planned($this->account(), ['status' => 'draft']);
+        foreach ([[[], null], [['content_ids' => [$post->id], 'social_account_id' => 1], null], [['content_ids' => [$post->id]], Workspace::factory()->create()]] as [$args, $workspace]) {
+            try {
+                $this->mcp('get_writing_brief', $args, [], $workspace);
+                $this->fail('Expected a refusal.');
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

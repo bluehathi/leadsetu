@@ -326,6 +326,20 @@ class SocialGrowthService
             ? (bool) $strategy['pin_first_comment']
             : (bool) $source->pin_first_comment;
 
+        // Slides become a Facebook photo post, or an Instagram carousel. YouTube only gets the first image.
+        $slides = collect($source->usesSlides() ? $source->drive_media : []);
+        $photos = $slides->filter(fn ($s) => str_starts_with($s['mime_type'], 'image/'))->values();
+        $media = match ($target->platform) {
+            'instagram' => $slides->count() >= SocialContent::MIN_SLIDES ? $slides->all() : null,
+            'facebook' => $photos->all() ?: null,
+            default => null,
+        };
+        // A carousel with only videos: Facebook gets the first one.
+        $video = $target->platform === 'facebook' && $photos->isEmpty() ? $slides->first() : null;
+        if ($media) {
+            $contentType = $target->platform === 'instagram' ? 'carousel' : 'post';
+        }
+
         return [
             'social_account_id' => $target->id,
             'platform' => $target->platform,
@@ -342,91 +356,15 @@ class SocialGrowthService
             'thumbnail_url' => $source->thumbnail_url,
             'drive_folder_id' => $source->drive_folder_id,
             'drive_folder_name' => $source->drive_folder_name,
-            'drive_file_id' => $source->drive_file_id,
-            'drive_file_name' => $source->drive_file_name,
-            'drive_file_url' => $source->drive_file_url,
-            'drive_mime_type' => $source->drive_mime_type,
-            // Other platforms cannot take the slides, so they get the first image instead.
-            'drive_thumbnail_file_id' => $source->drive_thumbnail_file_id ?? ($target->platform === 'instagram' ? null
-                : (collect($source->drive_media)->first(fn ($s) => str_starts_with($s['mime_type'], 'image/'))['id'] ?? null)),
-            'drive_media' => $target->platform === 'instagram' ? $source->drive_media : null,
+            'drive_file_id' => $video['id'] ?? $source->drive_file_id,
+            'drive_file_name' => $video['name'] ?? $source->drive_file_name,
+            'drive_file_url' => $video ? null : $source->drive_file_url,
+            'drive_mime_type' => $video['mime_type'] ?? $source->drive_mime_type,
+            'drive_thumbnail_file_id' => $media ? $source->drive_thumbnail_file_id : ($photos->first()['id'] ?? $source->drive_thumbnail_file_id),
+            'drive_media' => $media,
             'target_keyword' => $source->target_keyword,
             'status' => $source->status === 'published' ? 'draft' : $source->status,
             'scheduled_at' => $source->scheduled_at,
-        ];
-    }
-
-    /**
-     * Generate vidIQ-style optimized titles, hook, description, tags, and hashtags.
-     */
-    public function optimizeContent(array $input): array
-    {
-        $platform = $input['platform'] ?? 'youtube';
-        $topic = trim((string) ($input['topic'] ?? $input['title'] ?? 'Growth Strategy'));
-        $keyword = trim((string) ($input['target_keyword'] ?? $topic));
-        $niche = trim((string) ($input['niche'] ?? 'Creator Growth'));
-        $slug = Str::slug($keyword, '');
-
-        if ($platform === 'youtube') {
-            $titles = [
-                "How to Master {$keyword} in 2026 (Step-by-Step)",
-                "{$keyword}: 7 Proven Tactics Nobody Talks About",
-                "Stop Making These {$keyword} Mistakes! ({$niche} Guide)",
-            ];
-            $hook = "Most creators struggle with {$keyword} because they miss one simple retention trigger in the first 15 seconds.";
-            $description = "In this video, we break down {$keyword} for {$niche} so you can boost CTR, retention, and subscribers.\n\n"
-                ."What you'll learn:\n• The exact {$keyword} framework\n• Common mistakes to avoid\n• Actionable checklist to apply today\n\n"
-                ."Subscribe for weekly {$niche} breakdowns!";
-        } else {
-            $titles = [
-                "Save this {$keyword} checklist before your next Reel",
-                "3 {$keyword} hooks that doubled our reach in 14 days",
-                "The {$keyword} blueprint for {$niche} accounts",
-            ];
-            $hook = "If your {$niche} Reels stop at 300 views, fix this {$keyword} mistake today.";
-            $description = "Save this post for your next {$keyword} sprint!\n\n"
-                ."Here is the 3-step {$niche} framework we use to turn views into followers and DMs:\n"
-                ."1. Lead with a pattern-interrupt hook\n2. Deliver one clear takeaway on {$keyword}\n3. End with a save/share CTA.\n\n"
-                ."Comment \"GROW\" if you want the template.";
-        }
-
-        $tags = [
-            strtolower($keyword),
-            strtolower("{$keyword} tips"),
-            strtolower("{$keyword} 2026"),
-            strtolower($niche),
-            strtolower("{$platform} growth"),
-            strtolower("{$keyword} tutorial"),
-        ];
-
-        $hashtags = [
-            "#{$slug}",
-            '#'.Str::slug($niche, ''),
-            $platform === 'youtube' ? '#YouTubeGrowth' : '#InstagramReels',
-            '#ContentStrategy',
-            '#CreatorTips',
-            '#ViralHooks',
-        ];
-
-        $scored = $this->scoreContent([
-            'platform' => $platform,
-            'title' => $titles[0],
-            'description' => $description,
-            'hook' => $hook,
-            'target_keyword' => $keyword,
-            'tags' => $tags,
-            'hashtags' => $hashtags,
-        ]);
-
-        return [
-            'suggested_titles' => $titles,
-            'recommended_title' => $titles[0],
-            'hook' => $hook,
-            'description' => $description,
-            'tags' => $tags,
-            'hashtags' => $hashtags,
-            'seo_score' => $scored['seo_score'],
-            'seo_breakdown' => $scored['seo_breakdown'],
         ];
     }
 

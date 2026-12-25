@@ -210,7 +210,7 @@ class WeeklyPlanService
             'title' => $content->title,
             'scheduled_at' => $this->local($at),
             'result' => $ready ? 'scheduled' : 'draft_needs_media',
-            'next_step' => $ready ? null : 'Attach the Drive media with update_content_plan (carousel slides go in drive_media_ids) and set status to scheduled. It will not publish before that.',
+            'next_step' => $ready ? null : 'Attach the Drive media with update_content_plan (carousel slides and Facebook photos go in drive_media_ids) and set status to scheduled. It will not publish before that.',
         ];
     }
 
@@ -243,8 +243,8 @@ class WeeklyPlanService
     /** Whether the post has everything it needs to publish. */
     public function hasMedia(SocialContent $content): bool
     {
-        if ($content->isCarousel()) {
-            return $content->carouselProblem() === null;
+        if ($content->usesSlides()) {
+            return $content->slidesProblem() === null;
         }
 
         return match ($content->platform) {

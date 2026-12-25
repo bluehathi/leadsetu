@@ -109,6 +109,16 @@ class SocialContent extends Model
 
     protected static function booted(): void
     {
+        // A Facebook post has photos or one video, so the latest choice replaces the other.
+        static::saving(function (SocialContent $content) {
+            if ($content->platform !== 'facebook' || ! $content->drive_media || ! $content->drive_file_id) {
+                return;
+            }
+            $content->forceFill($content->isDirty('drive_file_id') && ! $content->isDirty('drive_media')
+                ? ['drive_media' => null]
+                : ['drive_file_id' => null, 'drive_file_name' => null, 'drive_file_url' => null, 'drive_mime_type' => null]);
+        });
+
         static::updating(function (SocialContent $content) {
             if ($content->isDirty('publish_state')) {
                 return;
@@ -136,13 +146,24 @@ class SocialContent extends Model
         return $this->platform === 'instagram' && $this->content_type === 'carousel';
     }
 
-    /** Why the slides cannot be published as a carousel, or null when they can. */
-    public function carouselProblem(): ?string
+    /** Publishes drive_media: an Instagram carousel, or a Facebook post with photos. */
+    public function usesSlides(): bool
+    {
+        return $this->isCarousel() || ($this->platform === 'facebook' && ! empty($this->drive_media));
+    }
+
+    /** Why the slides cannot be published, or null when they can. */
+    public function slidesProblem(): ?string
     {
         $count = count($this->drive_media ?? []);
 
         return match (true) {
-            ! $this->isCarousel() => null,
+            ! $this->usesSlides() => null,
+            $this->platform === 'facebook' => match (true) {
+                $count > self::MAX_SLIDES => 'A Facebook post can have at most '.self::MAX_SLIDES." photos here (it has {$count}).",
+                collect($this->drive_media)->contains(fn ($s) => str_starts_with($s['mime_type'], 'video/')) => 'Facebook photo posts cannot include videos.',
+                default => null,
+            },
             $count < self::MIN_SLIDES => 'A carousel needs at least '.self::MIN_SLIDES." slides (it has {$count}).",
             $count > self::MAX_SLIDES => 'A carousel can have at most '.self::MAX_SLIDES." slides (it has {$count}).",
             default => null,

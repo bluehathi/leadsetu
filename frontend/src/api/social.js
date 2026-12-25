@@ -49,7 +49,6 @@ export const socialApi = {
     shareContent: (id, payload) => api.post(`/social/contents/${id}/share`, payload).then((r) => r.data.data),
     updateFirstComment: (id, payload) => api.post(`/social/contents/${id}/first-comment`, payload).then((r) => r.data.data),
     prePublishCheck: (id) => api.post(`/social/contents/${id}/pre-publish-check`).then((r) => r.data.data),
-    optimizeContent: (payload) => api.post('/social/contents/optimize', payload).then((r) => r.data.data),
 
     listKeywords: (params) => api.get('/social/keywords', { params }).then((r) => r.data.data),
     deleteKeyword: (id) => api.delete(`/social/keywords/${id}`),

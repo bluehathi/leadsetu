@@ -59,21 +59,21 @@ class PrePublishCheckService
         $needsDriveMedia = in_array($content->platform, ['youtube', 'instagram'], true);
         if ($content->platform === 'youtube' && ! $content->drive_file_id) {
             $issues[] = 'No Google Drive video file attached for YouTube upload.';
-        } elseif ($content->isCarousel()) {
-            if ($problem = $content->carouselProblem()) {
+        } elseif ($content->usesSlides()) {
+            if ($problem = $content->slidesProblem()) {
                 $issues[] = $problem;
             }
         } elseif ($content->platform === 'instagram' && ! $content->drive_file_id && ! $content->drive_thumbnail_file_id) {
             $issues[] = 'No Google Drive video or image attached for Instagram publish.';
         }
 
-        if ($content->drive_file_id || $content->drive_thumbnail_file_id || $needsDriveMedia) {
+        if ($content->usesSlides() || $content->drive_file_id || $content->drive_thumbnail_file_id || $needsDriveMedia) {
             $driveConn = GoogleDriveConnection::withoutGlobalScopes()
                 ->where('workspace_id', $content->workspace_id)
                 ->first();
 
             if (! $driveConn) {
-                if ($content->isCarousel() || $content->drive_file_id || $content->drive_thumbnail_file_id) {
+                if ($content->usesSlides() || $content->drive_file_id || $content->drive_thumbnail_file_id) {
                     $issues[] = 'Google Drive is disconnected — reconnect Drive to access attached media.';
                 }
             } else {
@@ -88,7 +88,7 @@ class PrePublishCheckService
                                 $issues[] = 'Attached Google Drive video file was not found (may have been deleted/trashed).';
                             }
                         }
-                        foreach ($content->isCarousel() ? ($content->drive_media ?? []) : [] as $i => $slide) {
+                        foreach ($content->usesSlides() ? ($content->drive_media ?? []) : [] as $i => $slide) {
                             if (! $this->driveService->findOrFetchFile($driveConn, $slide['id'])) {
                                 $issues[] = 'Slide '.($i + 1)." ({$slide['name']}) was not found in Google Drive.";
                             }
