@@ -22,10 +22,12 @@ class McpServerService
     public function __construct(
         protected SocialOAuthSyncService $socialSync,
         protected GoogleDriveService $driveService,
+        protected SocialPublishService $publisher,
         protected SocialGrowthService $growthService,
         protected ActivityLogService $audit,
         protected VideoRetentionService $retentionService,
         protected CompetitorSyncService $competitorSync,
+        protected McpGrowthToolsService $growthTools,
     ) {
     }
 
@@ -233,8 +235,10 @@ class McpServerService
             ],
         ];
 
+        $tools = array_merge($tools, $this->growthTools->readTools());
+
         if (in_array('content:write', $scopes, true)) {
-            $tools = array_merge($tools, [
+            $tools = array_merge($tools, $this->growthTools->writeTools(), [
                 [
                     'name' => 'create_content_plan',
                     'description' => 'Create a new Content Planner item (idea, draft, or scheduled) with automatic SEO scoring and optional Google Drive video/thumbnail attachment.',
@@ -560,12 +564,13 @@ class McpServerService
             'add_competitor',
             'remove_competitor',
             'reply_to_comment',
+            ...McpGrowthToolsService::WRITE_TOOLS,
         ];
         if (in_array($name, $writeTools, true) && ! $canWriteContent) {
             throw new InvalidArgumentException("Tool '{$name}' requires the 'content:write' scope. Enable Content Planner write access for this MCP token in LeadSetu Workspace.");
         }
 
-        $result = match ($name) {
+        $result = $this->growthTools->handles($name) ? $this->growthTools->call($name, $args, $limit) : match ($name) {
             'get_workspace_summary' => $this->getWorkspaceSummary(),
             'list_leads' => $this->listLeads($args, $limit),
             'list_contacts' => $this->listContacts($args, $limit),
@@ -911,7 +916,7 @@ class McpServerService
             ->offset(($page - 1) * $limit)
             ->limit($limit)
             ->get([
-                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url',
+                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
             ])
             ->map(function (SocialContent $item) use ($tz) {
                 $arr = $item->toArray();
@@ -1061,6 +1066,9 @@ class McpServerService
     protected function updateContentPlan(array $args): array
     {
         $content = SocialContent::findOrFail((int) ($args['content_id'] ?? 0));
+        if ($content->isPublishLocked()) {
+            throw new InvalidArgumentException('This post is being published. Wait for it to finish, then try again.');
+        }
 
         $updates = [];
         foreach (['title', 'target_keyword', 'hook', 'description', 'first_comment', 'youtube_video_id', 'instagram_media_id', 'published_url'] as $field) {
@@ -1140,6 +1148,9 @@ class McpServerService
         }
 
         $content = SocialContent::findOrFail((int) ($args['content_id'] ?? 0));
+        if ($content->isPublishLocked()) {
+            throw new InvalidArgumentException('This post is being published. Wait for it to finish, then try again.');
+        }
         if ($content->platform === 'youtube' && (! empty($content->youtube_video_id) || $content->status === 'published')) {
             throw new InvalidArgumentException('Not allowed: MCP cannot delete published/live YouTube videos. Only unpublished planner entries (idea, draft, scheduled) can be deleted.');
         }
@@ -1423,34 +1434,20 @@ class McpServerService
             throw new InvalidArgumentException("privacy_status must be 'public', 'unlisted', or 'private'.");
         }
 
-        try {
-            $updated = $this->driveService->publishContent($content, $privacy);
-            $this->audit->log('social_content_published_now', $updated, "MCP published '{$updated->title}' to {$updated->platform}");
-            app(NotificationService::class)->notifyWorkspace(
-                (int) $updated->workspace_id,
-                'mcp',
-                'mcp_content_published',
-                'success',
-                'AI published to ' . ucfirst($updated->platform),
-                "'{$updated->title}' is now live.",
-                '/social?tab=content',
-                ['social_content_id' => $updated->id, 'platform' => $updated->platform]
-            );
+        $updated = $this->publisher->publishNow($content, $privacy);
+        $this->audit->log('social_content_published_now', $updated, "MCP published '{$updated->title}' to {$updated->platform}");
+        app(NotificationService::class)->notifyWorkspace(
+            (int) $updated->workspace_id,
+            'mcp',
+            'mcp_content_published',
+            'success',
+            'AI published to ' . ucfirst($updated->platform),
+            "'{$updated->title}' is now live.",
+            '/social?tab=content',
+            ['social_content_id' => $updated->id, 'platform' => $updated->platform]
+        );
 
-            return $updated->toArray();
-        } catch (\Throwable $e) {
-            app(NotificationService::class)->notifyWorkspace(
-                (int) $content->workspace_id,
-                'mcp',
-                'mcp_content_publish_failed',
-                'error',
-                'AI publish failed (' . ucfirst($content->platform) . ')',
-                "'{$content->title}' failed: {$e->getMessage()}",
-                '/social?tab=content',
-                ['social_content_id' => $content->id, 'platform' => $content->platform]
-            );
-            throw $e;
-        }
+        return $updated->toArray();
     }
 
     protected function requireDriveConnection(): GoogleDriveConnection

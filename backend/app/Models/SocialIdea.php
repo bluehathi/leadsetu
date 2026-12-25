@@ -20,6 +20,9 @@ class SocialIdea extends Model
         'title',
         'hook',
         'angle',
+        'target_keyword',
+        'rationale',
+        'source',
         'predicted_score',
         'status',
     ];

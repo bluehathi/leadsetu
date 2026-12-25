@@ -50,6 +50,8 @@ class SocialAccount extends Model
         'analytics_cache' => 'array',
         'growth_strategy' => 'array',
         'analytics_synced_at' => 'datetime',
+        'connection_error_at' => 'datetime',
+        'connection_checked_at' => 'datetime',
         'followers_count' => 'integer',
         'views_count' => 'integer',
         'posts_count' => 'integer',

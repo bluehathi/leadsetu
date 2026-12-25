@@ -50,7 +50,6 @@ export const socialApi = {
     optimizeContent: (payload) => api.post('/social/contents/optimize', payload).then((r) => r.data.data),
 
     listKeywords: (params) => api.get('/social/keywords', { params }).then((r) => r.data.data),
-    analyzeKeyword: (payload) => api.post('/social/keywords/analyze', payload).then((r) => r.data.data),
     deleteKeyword: (id) => api.delete(`/social/keywords/${id}`),
 
     listCompetitors: (params) => api.get('/social/competitors', { params }).then((r) => r.data.data),
@@ -61,7 +60,6 @@ export const socialApi = {
     deleteCompetitor: (id) => api.delete(`/social/competitors/${id}`),
 
     listIdeas: (params) => api.get('/social/ideas', { params }).then((r) => r.data.data),
-    generateIdeas: (payload) => api.post('/social/ideas/generate', payload).then((r) => r.data.data),
     updateIdeaStatus: (id, status) => api.patch(`/social/ideas/${id}/status`, { status }).then((r) => r.data.data),
     convertIdea: (id, social_account_id) => api.post(`/social/ideas/${id}/convert`, { social_account_id }).then((r) => r.data.data),
     getBestPostingTimes: (params) => api.get('/social/best-posting-times', { params }).then((r) => r.data.data),
@@ -94,6 +92,8 @@ export const socialApi = {
     disconnectDrive: () => api.delete('/social/drive/disconnect'),
     publishFromDrive: (contentId, privacy_status = 'private') =>
         api.post(`/social/contents/${contentId}/publish-from-drive`, { privacy_status }).then((r) => r.data.data),
+    resolvePublish: (contentId, payload) =>
+        api.post(`/social/contents/${contentId}/resolve-publish`, payload).then((r) => r.data.data),
     syncContentToYouTube: (contentId, privacy_status = null) =>
         api.post(`/social/contents/${contentId}/sync-youtube`, privacy_status ? { privacy_status } : {}).then((r) => r.data.data),
     syncContentToFacebook: (contentId) =>

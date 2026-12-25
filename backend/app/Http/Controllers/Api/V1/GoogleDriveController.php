@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\PublishException;
 use App\Http\Controllers\Controller;
 use App\Models\GoogleDriveConnection;
 use App\Models\GoogleDriveFile;
@@ -10,6 +11,7 @@ use App\Models\SocialContent;
 use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
 use App\Services\NotificationService;
+use App\Services\SocialPublishService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,6 +22,7 @@ class GoogleDriveController extends Controller
 {
     public function __construct(
         protected GoogleDriveService $drive,
+        protected SocialPublishService $publisher,
         protected ActivityLogService $audit,
         protected NotificationService $notifications,
     ) {
@@ -388,42 +391,42 @@ class GoogleDriveController extends Controller
     {
         Gate::authorize('update', $socialContent);
 
+        $validated = $request->validate([
+            'privacy_status' => ['nullable', 'in:public,unlisted,private'],
+        ]);
+
         try {
-            $privacy = (string) $request->input('privacy_status', 'private');
-            $updated = $this->drive->publishContent($socialContent, $privacy);
-
-            $action = match ($updated->platform) {
-                'instagram' => 'instagram_media_published',
-                'facebook' => 'facebook_post_published',
-                default => 'youtube_video_published',
-            };
-            $this->audit->log($action, $updated, "Published {$updated->title} to {$updated->platform}");
-            $this->notifications->notifyWorkspace(
-                (int) $updated->workspace_id,
-                'social_publish',
-                'post_published',
-                'success',
-                'Published to ' . ucfirst($updated->platform),
-                "'{$updated->title}' is now live.",
-                '/social?tab=content',
-                ['social_content_id' => $updated->id, 'platform' => $updated->platform]
-            );
-
-            return response()->json(['data' => $updated]);
-        } catch (Throwable $e) {
-            $this->notifications->notifyWorkspace(
-                (int) $socialContent->workspace_id,
-                'social_publish',
-                'post_failed',
-                'error',
-                'Publish failed (' . ucfirst($socialContent->platform) . ')',
-                "'{$socialContent->title}' failed: {$e->getMessage()}",
-                '/social?tab=content',
-                ['social_content_id' => $socialContent->id, 'platform' => $socialContent->platform]
-            );
-
+            $queued = $this->publisher->queue($socialContent, $validated['privacy_status'] ?? 'private');
+        } catch (PublishException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+        $this->audit->log('social_content_publish_requested', $queued, "Requested publishing of '{$queued->title}' to {$queued->platform}");
+
+        return response()->json(['data' => $queued], 202);
+    }
+
+    /** Record whether a post that LeadSetu could not confirm is live. */
+    public function resolvePublish(Request $request, SocialContent $socialContent): JsonResponse
+    {
+        Gate::authorize('update', $socialContent);
+
+        $validated = $request->validate([
+            'is_live' => ['required', 'boolean'],
+            'published_url' => ['nullable', 'url', 'max:500'],
+        ]);
+
+        try {
+            $updated = $this->publisher->resolveReview($socialContent, (bool) $validated['is_live'], $validated['published_url'] ?? null);
+        } catch (PublishException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+        $this->audit->log(
+            'social_content_publish_resolved',
+            $updated,
+            $validated['is_live'] ? "Confirmed '{$updated->title}' is live" : "Confirmed '{$updated->title}' is not live and requested publishing again",
+        );
+
+        return response()->json(['data' => $updated]);
     }
 
     public function updateLiveYouTube(Request $request, SocialContent $socialContent): JsonResponse

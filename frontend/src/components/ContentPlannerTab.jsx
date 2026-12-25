@@ -33,6 +33,10 @@ function formatFileBytes(bytes) {
     return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+const isPublishing = (item) => ['queued', 'publishing'].includes(item.publish_state);
+// "Publish" is offered only when nothing is on its way out or waiting for a decision.
+const canPublish = (item) => !isPublishing(item) && item.publish_state !== 'needs_review';
+
 const platformBadge = (platform) =>
     platform === 'youtube'
         ? 'bg-red-100 text-red-700'
@@ -178,6 +182,7 @@ export default function ContentPlannerTab({
     const statusMut = useMutation({
         mutationFn: ({ id, status }) => socialApi.updateContent(id, { status }),
         onSuccess: onSaved,
+        onError: (err) => setSyncStatus({ type: 'error', text: err?.response?.data?.message || 'Failed to change the status.' }),
     });
 
     const deleteMut = useMutation({
@@ -232,10 +237,9 @@ export default function ContentPlannerTab({
         mutationFn: ({ id, privacy }) => socialApi.publishFromDrive(id, privacy),
         onSuccess: (updated) => {
             setErrorMsg('');
-            const isThumbFail = updated?.thumbnail_status === 'failed';
             setSyncStatus({
-                type: isThumbFail ? 'error' : 'success',
-                text: `Published #${updated?.id || ''} to ${updated?.platform || 'channel'}!${thumbNotice(updated)}`,
+                type: 'success',
+                text: `#${updated?.id || ''} is queued for ${updated?.platform || 'the channel'}. You'll be notified when it's live.`,
             });
             onSaved();
         },
@@ -244,6 +248,20 @@ export default function ContentPlannerTab({
             setErrorMsg(msg);
             setSyncStatus({ type: 'error', text: msg });
             onSaved();
+        },
+    });
+
+    const resolveMut = useMutation({
+        mutationFn: ({ id, isLive }) => socialApi.resolvePublish(id, { is_live: isLive }),
+        onSuccess: (updated) => {
+            setSyncStatus({
+                type: 'success',
+                text: updated.status === 'published' ? `#${updated.id} is marked as published.` : `#${updated.id} is queued to publish again.`,
+            });
+            onSaved();
+        },
+        onError: (err) => {
+            setSyncStatus({ type: 'error', text: err?.response?.data?.message || 'Could not update this post.' });
         },
     });
 
@@ -1517,7 +1535,48 @@ export default function ContentPlannerTab({
                                                 </a>
                                             </div>
                                         )}
-                                        {item.publish_error && (
+                                        {isPublishing(item) && (
+                                            <div role="status" className="mt-1 rounded bg-blue-50 px-2.5 py-1.5 text-xs text-blue-800">
+                                                {item.publish_state === 'queued' ? 'Queued to publish' : `Publishing to ${item.platform}…`}
+                                            </div>
+                                        )}
+                                        {item.publish_state === 'retrying' && (
+                                            <div role="status" className="mt-1 rounded bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                                                {item.publish_last_error} Trying again
+                                                {item.next_publish_attempt_at &&
+                                                    ` at ${new Intl.DateTimeFormat(undefined, { timeZone: workspaceTz, timeStyle: 'short' }).format(new Date(item.next_publish_attempt_at))}`}
+                                                . Attempt {item.publish_attempts} of 4 failed.
+                                            </div>
+                                        )}
+                                        {item.publish_state === 'needs_review' && (
+                                            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                                                <span>
+                                                    <strong>This post may already be live.</strong> Check {item.account?.handle || item.platform} before
+                                                    publishing again. {item.publish_last_error}
+                                                </span>
+                                                {canManage && (
+                                                    <span className="flex gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            disabled={resolveMut.isPending}
+                                                            onClick={() => resolveMut.mutate({ id: item.id, isLive: true })}
+                                                            className="rounded border border-amber-400 bg-white px-2 py-0.5 text-[11px] font-semibold hover:bg-amber-100 disabled:opacity-50"
+                                                        >
+                                                            It&apos;s live
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={resolveMut.isPending}
+                                                            onClick={() => resolveMut.mutate({ id: item.id, isLive: false })}
+                                                            className="rounded bg-amber-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                                                        >
+                                                            Not live, publish again
+                                                        </button>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                        {item.publish_error && item.publish_state !== 'needs_review' && (
                                             <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
                                                 <span>⚠ Publish failed: {item.publish_error}</span>
                                                 {canManage && (
@@ -1624,7 +1683,7 @@ export default function ContentPlannerTab({
                                         >
                                             SEO {item.seo_score}/100 {expandedSeoId === item.id ? '▴' : '▾'}
                                         </button>
-                                        {canManage && item.drive_file_id && item.platform === 'youtube' && !item.youtube_video_id && (
+                                        {canManage && item.drive_file_id && item.platform === 'youtube' && !item.youtube_video_id && canPublish(item) && (
                                             <div className="flex items-center gap-1">
                                                 <select
                                                     value={publishPrivacy[item.id] || 'public'}
@@ -1649,7 +1708,7 @@ export default function ContentPlannerTab({
                                                 </button>
                                             </div>
                                         )}
-                                        {canManage && (item.drive_file_id || item.drive_thumbnail_file_id) && item.platform === 'instagram' && !item.instagram_media_id && (
+                                        {canManage && (item.drive_file_id || item.drive_thumbnail_file_id) && item.platform === 'instagram' && !item.instagram_media_id && canPublish(item) && (
                                             <button
                                                 onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
                                                 disabled={publishMut.isPending}
@@ -1658,7 +1717,7 @@ export default function ContentPlannerTab({
                                                 {publishMut.isPending ? 'Publishing…' : 'Publish to IG'}
                                             </button>
                                         )}
-                                        {canManage && item.platform === 'facebook' && !item.published_url && (
+                                        {canManage && item.platform === 'facebook' && !item.published_url && canPublish(item) && (
                                             <button
                                                 onClick={() => publishMut.mutate({ id: item.id, privacy: 'public' })}
                                                 disabled={publishMut.isPending}
@@ -1939,7 +1998,7 @@ export default function ContentPlannerTab({
                             <div className="space-y-1 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs">
                                 {shareResult.created?.length > 0 && (
                                     <div className="font-medium text-green-700">
-                                        ✓ Shared to {shareResult.created.length} channel(s).
+                                        ✓ Shared to {shareResult.created.length} channel(s).{sharePublishNow && ' Publishing in the background.'}
                                     </div>
                                 )}
                                 {shareResult.errors?.map((err, i) => (

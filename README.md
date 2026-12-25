@@ -15,6 +15,7 @@ cd backend && composer install && cp .env.example .env && php artisan key:genera
 php artisan migrate --seed && php artisan serve   # --seed adds DEMO users (e.g. admin@example.com / 123456789): development only
 
 php artisan queue:work                                # in another terminal: campaigns send in the background
+php artisan schedule:work                             # in another terminal: scheduled posts, retries and syncs
 
 # SPA  (http://localhost:5173, proxies /api and /sanctum to the API)
 cd frontend && cp .env.example .env && npm install && npm run dev

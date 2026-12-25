@@ -76,6 +76,7 @@ class McpController extends Controller
                             'name' => 'LeadSetu MCP',
                             'version' => '1.0.0',
                         ],
+                        'instructions' => 'The user runs LeadSetu mostly through you and rarely opens the app. When working on social media, start with get_attention_items and tell them about failed posts and disconnected channels. LeadSetu does not generate ideas or keyword metrics: research them from channel analytics, competitors and any keyword tools you have, then store them with save_ideas and save_keywords.',
                     ],
                     'ping' => (object) [],
                     'tools/list' => [

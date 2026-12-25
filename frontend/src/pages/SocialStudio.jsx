@@ -13,7 +13,7 @@ const TABS = [
     { id: 'drive', label: 'Google Drive', icon: '📁' },
     { id: 'keywords', label: 'Keywords', icon: '🔍' },
     { id: 'competitors', label: 'Competitors', icon: '📊' },
-    { id: 'ideas', label: 'Daily Ideas', icon: '💡' },
+    { id: 'ideas', label: 'Ideas', icon: '💡' },
 ];
 
 const scoreBadge = (score) => {
@@ -140,7 +140,6 @@ export default function SocialStudio() {
     const [accountForm, setAccountForm] = useState(EMPTY_ACCOUNT);
     const [contentForm, setContentForm] = useState(EMPTY_CONTENT);
     const [aiSuggestion, setAiSuggestion] = useState(null);
-    const [kwInput, setKwInput] = useState({ keyword: '', platform: 'youtube' });
     const [compForm, setCompForm] = useState({
         platform: 'youtube',
         handle: '',
@@ -236,6 +235,9 @@ export default function SocialStudio() {
                 ...(platformFilter ? { platform: platformFilter } : {}),
                 ...(selectedAccountId ? { social_account_id: selectedAccountId } : {}),
             }),
+        // Follow posts while they are on their way out.
+        refetchInterval: (query) =>
+            (query.state.data || []).some((c) => ['queued', 'publishing'].includes(c.publish_state)) ? 5000 : 60000,
     });
 
     const { data: keywords = [] } = useQuery({
@@ -340,14 +342,6 @@ export default function SocialStudio() {
         },
     });
 
-    const analyzeKwMut = useMutation({
-        mutationFn: socialApi.analyzeKeyword,
-        onSuccess: () => {
-            setKwInput((prev) => ({ ...prev, keyword: '' }));
-            invalidateAll();
-        },
-    });
-
     const deleteKwMut = useMutation({
         mutationFn: socialApi.deleteKeyword,
         onSuccess: invalidateAll,
@@ -441,11 +435,6 @@ export default function SocialStudio() {
 
     const deleteCompMut = useMutation({
         mutationFn: socialApi.deleteCompetitor,
-        onSuccess: invalidateAll,
-    });
-
-    const generateIdeasMut = useMutation({
-        mutationFn: socialApi.generateIdeas,
         onSuccess: invalidateAll,
     });
 
@@ -637,7 +626,7 @@ export default function SocialStudio() {
                     </div>
                 </div>
                 <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 shadow-sm">
-                    <div className="text-[11px] font-medium text-gray-500">Daily Ideas</div>
+                    <div className="text-[11px] font-medium text-gray-500">Ideas</div>
                     <div className="mt-0.5 text-lg font-bold tabular-nums text-gray-900">{totals.open_ideas_count ?? 0}</div>
                 </div>
             </div>
@@ -899,7 +888,12 @@ export default function SocialStudio() {
                                         )}
                                         {needsReconnect && (
                                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900">
-                                                Token expired. Reconnect {acc.platform} to resume syncing and publishing.
+                                                {acc.connection_error || 'Token expired.'} Reconnect {acc.platform} to resume syncing and publishing.
+                                            </div>
+                                        )}
+                                        {!needsReconnect && acc.connection_error && (
+                                            <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-[11px] text-gray-700">
+                                                Having trouble reaching {acc.platform}. LeadSetu keeps trying. {acc.connection_error}
                                             </div>
                                         )}
                                     </div>
@@ -1187,44 +1181,10 @@ export default function SocialStudio() {
             {/* TAB 3: KEYWORD RESEARCH */}
             {tab === 'keywords' && (
                 <div className="space-y-4">
-                    {can('use_growth_tools') && (
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                analyzeKwMut.mutate(kwInput);
-                            }}
-                            className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                        >
-                            <input
-                                required
-                                placeholder="Enter keyword or topic (e.g. instagram reels hooks)"
-                                value={kwInput.keyword}
-                                onChange={(e) => setKwInput({ ...kwInput, keyword: e.target.value })}
-                                className="min-w-[240px] flex-1 rounded-xl border border-gray-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                            />
-                            <select
-                                value={kwInput.platform}
-                                onChange={(e) => setKwInput({ ...kwInput, platform: e.target.value })}
-                                className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
-                            >
-                                <option value="youtube">YouTube</option>
-                                <option value="instagram">Instagram</option>
-                                <option value="both">Both</option>
-                            </select>
-                            <button
-                                type="submit"
-                                disabled={analyzeKwMut.isPending}
-                                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-                            >
-                                {analyzeKwMut.isPending ? 'Analyzing…' : '🔍 Analyze Keyword'}
-                            </button>
-                        </form>
-                    )}
-
                     {keywords.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
                             <p className="text-sm font-medium text-gray-700">No keywords researched yet</p>
-                            <p className="mt-1 text-xs text-gray-500">Enter a topic above to analyze search volume, competition, and related tags.</p>
+                            <p className="mt-1 text-xs text-gray-500">Ask Claude to research keywords for a channel. The results are saved here.</p>
                         </div>
                     ) : (
                         <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -1244,20 +1204,30 @@ export default function SocialStudio() {
                                 <tbody className="divide-y divide-gray-100">
                                     {keywords.map((kw) => (
                                         <tr key={kw.id} className="hover:bg-gray-50/70">
-                                            <td className="px-4 py-3 font-semibold text-gray-900">{kw.keyword}</td>
+                                            <td className="px-4 py-3 font-semibold text-gray-900">
+                                                {kw.keyword}
+                                                <div className="text-[11px] font-normal text-gray-500">
+                                                    {kw.source ? `Source: ${kw.source}` : 'Not researched yet'}
+                                                </div>
+                                                {kw.notes && <div className="mt-0.5 max-w-xs text-xs font-normal text-gray-600">{kw.notes}</div>}
+                                            </td>
                                             <td className="px-4 py-3">
                                                 <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${platformBadge(kw.platform)}`}>
                                                     {kw.platform}
                                                 </span>
                                             </td>
-                                            <td className="px-4 py-3 tabular-nums text-gray-700">{kw.search_volume.toLocaleString()}</td>
-                                            <td className="px-4 py-3 tabular-nums text-gray-700">{kw.competition_score}/100</td>
+                                            <td className="px-4 py-3 tabular-nums text-gray-700">{kw.search_volume?.toLocaleString() ?? '–'}</td>
+                                            <td className="px-4 py-3 tabular-nums text-gray-700">{kw.competition_score != null ? `${kw.competition_score}/100` : '–'}</td>
                                             <td className="px-4 py-3">
-                                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${scoreBadge(kw.overall_score)}`}>
-                                                    {kw.overall_score}
-                                                </span>
+                                                {kw.overall_score != null ? (
+                                                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${scoreBadge(kw.overall_score)}`}>
+                                                        {kw.overall_score}
+                                                    </span>
+                                                ) : (
+                                                    '–'
+                                                )}
                                             </td>
-                                            <td className="px-4 py-3 capitalize text-xs font-medium text-gray-600">{kw.trend}</td>
+                                            <td className="px-4 py-3 capitalize text-xs font-medium text-gray-600">{kw.trend || '–'}</td>
                                             <td className="px-4 py-3">
                                                 <div className="flex flex-wrap gap-1">
                                                     {(kw.related_tags || []).slice(0, 5).map((tag) => (
@@ -1628,36 +1598,13 @@ export default function SocialStudio() {
                 </div>
             )}
 
-            {/* TAB 5: DAILY IDEAS */}
+            {/* TAB 5: IDEAS */}
             {tab === 'ideas' && (
                 <div className="space-y-4">
-                    {can('use_growth_tools') && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-                            <div>
-                                <div className="text-sm font-semibold text-gray-900">AI Daily Content Ideas</div>
-                                <div className="text-xs text-gray-500">
-                                    Generate daily video &amp; Reel ideas tailored to your connected channels, then convert directly to Content Planner.
-                                </div>
-                            </div>
-                            <button
-                                onClick={() =>
-                                    generateIdeasMut.mutate({
-                                        social_account_id: selectedAccountId ? Number(selectedAccountId) : null,
-                                        platform: platformFilter || 'youtube',
-                                    })
-                                }
-                                disabled={generateIdeasMut.isPending}
-                                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-                            >
-                                {generateIdeasMut.isPending ? 'Generating…' : '✨ Generate Daily Ideas'}
-                            </button>
-                        </div>
-                    )}
-
                     {ideas.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-                            <p className="text-sm font-medium text-gray-700">No daily ideas generated yet</p>
-                            <p className="mt-1 text-xs text-gray-500">Click Generate Daily Ideas above to get tailored video &amp; Reel topics.</p>
+                            <p className="text-sm font-medium text-gray-700">No ideas saved yet</p>
+                            <p className="mt-1 text-xs text-gray-500">Ask Claude for ideas for a channel. The ones it saves appear here.</p>
                         </div>
                     ) : (
                         <div className="grid gap-4 md:grid-cols-2">
@@ -1668,12 +1615,18 @@ export default function SocialStudio() {
                                             <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${platformBadge(idea.platform)}`}>
                                                 {idea.platform} · {idea.angle || 'Idea'}
                                             </span>
-                                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${scoreBadge(idea.predicted_score)}`}>
-                                                Score {idea.predicted_score}
-                                            </span>
+                                            {idea.predicted_score != null && (
+                                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${scoreBadge(idea.predicted_score)}`}>
+                                                    Score {idea.predicted_score}
+                                                </span>
+                                            )}
                                         </div>
                                         <h3 className="mt-2.5 font-semibold text-gray-900">{idea.title}</h3>
                                         {idea.hook && <p className="mt-1 text-xs text-gray-600">{idea.hook}</p>}
+                                        {idea.rationale && <p className="mt-2 text-xs text-gray-500">Why: {idea.rationale}</p>}
+                                        {idea.source === 'template' && (
+                                            <p className="mt-2 text-xs text-gray-500">Made from an old template, not from research.</p>
+                                        )}
                                     </div>
                                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 text-xs">
                                         <span className="rounded-full bg-gray-100 px-2.5 py-0.5 font-medium capitalize text-gray-700">{idea.status}</span>

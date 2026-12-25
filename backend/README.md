@@ -26,7 +26,11 @@ php artisan migrate
 php artisan db:seed --class=PermissionSeeder && php artisan db:seed --class=RoleSeeder   # required: sign-up assigns the "WorkSpace Owner" role
 php artisan serve            # http://localhost:8000
 php artisan queue:work       # campaigns are sent in the background
+php artisan schedule:work    # publishes social posts; in production use cron: * * * * * php artisan schedule:run
 ```
+
+Social posts use their own `social` queue connection. The scheduler starts its two workers every minute, so
+they need no extra process. The server needs the `pcntl` extension for upload timeouts.
 
 See the root README for the environment variables (`APP_URL`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS`, ...).
 

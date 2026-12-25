@@ -23,10 +23,14 @@ class SocialKeyword extends Model
         'overall_score',
         'trend',
         'related_tags',
+        'source',
+        'notes',
+        'researched_at',
     ];
 
     protected $casts = [
         'related_tags' => 'array',
+        'researched_at' => 'datetime',
         'search_volume' => 'integer',
         'competition_score' => 'integer',
         'overall_score' => 'integer',

@@ -181,12 +181,15 @@ export default function ContentCalendarView({ contents, bestTimes = null, timezo
                                                 {item.platform.slice(0, 2)}
                                             </span>
                                             {item.publish_error && <span className="text-red-600 flex-shrink-0">⚠</span>}
+                                            {['queued', 'publishing', 'retrying'].includes(item.publish_state) && (
+                                                <span className="text-blue-600 flex-shrink-0" title={item.publish_state}>⏳</span>
+                                            )}
                                             {!item.publish_error && item.status === 'published' && (
                                                 <span className="text-green-600 flex-shrink-0">✓</span>
                                             )}
                                             <span className="truncate text-gray-800">{item.title}</span>
                                         </button>
-                                        {item.publish_error && canManage && onRetryItem && (
+                                        {item.publish_error && item.publish_state !== 'needs_review' && canManage && onRetryItem && (
                                             <button
                                                 type="button"
                                                 disabled={isRetrying}

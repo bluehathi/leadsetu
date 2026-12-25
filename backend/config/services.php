@@ -51,6 +51,11 @@ return [
         'graph_version' => env('INSTAGRAM_GRAPH_VERSION', 'v21.0'),
     ],
 
+    'facebook' => [
+        // pages_manage_engagement is needed to post the first comment.
+        'scopes' => env('FACEBOOK_SCOPES', 'pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement,business_management'),
+    ],
+
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID', env('YOUTUBE_CLIENT_ID')),
         'client_secret' => env('GOOGLE_CLIENT_SECRET', env('YOUTUBE_CLIENT_SECRET')),

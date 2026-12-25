@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Social\OptimizeContentRequest;
 use App\Http\Requests\Social\StoreSocialContentRequest;
 use App\Http\Requests\Social\UpdateSocialContentRequest;
-use App\Models\GoogleDriveConnection;
 use App\Models\GoogleDriveFile;
 use App\Models\SocialAccount;
 use App\Models\SocialContent;
@@ -16,6 +15,7 @@ use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
 use App\Services\PrePublishCheckService;
 use App\Services\SocialGrowthService;
+use App\Services\SocialPublishService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -31,6 +31,7 @@ class SocialContentController extends Controller implements HasMiddleware
     public function __construct(
         protected SocialGrowthService $growth,
         protected GoogleDriveService $drive,
+        protected SocialPublishService $publisher,
         protected ActivityLogService $audit,
     ) {
     }
@@ -112,6 +113,10 @@ class SocialContentController extends Controller implements HasMiddleware
 
     public function update(UpdateSocialContentRequest $request, SocialContent $socialContent): JsonResponse
     {
+        if ($socialContent->isPublishLocked()) {
+            return response()->json(['message' => 'This post is being published. Wait for it to finish, then try again.'], 409);
+        }
+
         $data = $request->validated();
         if (array_key_exists('scheduled_at', $data)) {
             $tz = $request->user()?->workspace?->resolvedTimezone();
@@ -139,6 +144,10 @@ class SocialContentController extends Controller implements HasMiddleware
 
     public function destroy(SocialContent $socialContent): JsonResponse
     {
+        if ($socialContent->isPublishLocked()) {
+            return response()->json(['message' => 'This post is being published. Wait for it to finish, then try again.'], 409);
+        }
+
         $title = $socialContent->title;
         $socialContent->delete();
         $this->audit->log('social_content_deleted', $socialContent, "Deleted social content: {$title}");
@@ -163,7 +172,6 @@ class SocialContentController extends Controller implements HasMiddleware
 
         $publishNow = (bool) ($validated['publish_now'] ?? false);
         $ytPrivacy = $validated['youtube_privacy'] ?? 'private';
-        $driveConn = GoogleDriveConnection::query()->first();
 
         $created = [];
         $errors = [];
@@ -181,19 +189,7 @@ class SocialContentController extends Controller implements HasMiddleware
 
             if ($publishNow) {
                 try {
-                    if ($target->platform === 'youtube') {
-                        if (! $driveConn) {
-                            throw new \RuntimeException('Google Drive is not connected.');
-                        }
-                        $clone = $this->drive->publishContentToYouTube($clone, $driveConn, $ytPrivacy);
-                    } elseif ($target->platform === 'instagram') {
-                        if (! $driveConn) {
-                            throw new \RuntimeException('Google Drive is not connected.');
-                        }
-                        $clone = $this->drive->publishContentToInstagram($clone, $driveConn);
-                    } elseif ($target->platform === 'facebook') {
-                        $clone = $this->drive->publishContentToFacebook($clone, $driveConn ?? new GoogleDriveConnection());
-                    }
+                    $clone = $this->publisher->queue($clone, $ytPrivacy);
                 } catch (Throwable $e) {
                     $errors[] = "{$target->account_name} ({$target->platform}): {$e->getMessage()}";
                 }

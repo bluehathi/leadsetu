@@ -43,6 +43,17 @@ return [
             'after_commit' => false,
         ],
 
+        // Social publishing. Video uploads take minutes, so retry_after must exceed the job timeout
+        // (1500s) or a second worker would pick up a job that is still running.
+        'social' => [
+            'driver' => env('QUEUE_CONNECTION') === 'sync' ? 'sync' : 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'social',
+            'retry_after' => 1800,
+            'after_commit' => true,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),
