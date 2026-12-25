@@ -27,6 +27,7 @@ const Roles = lazy(() => import('./pages/Roles'));
 const SmtpSettings = lazy(() => import('./pages/SmtpSettings'));
 const BrandAnalytics = lazy(() => import('./pages/BrandAnalytics'));
 const ChannelAnalytics = lazy(() => import('./pages/ChannelAnalytics'));
+const ContentDetail = lazy(() => import('./pages/ContentDetail'));
 const SocialStudio = lazy(() => import('./pages/SocialStudio'));
 const VideoAnalytics = lazy(() => import('./pages/VideoAnalytics'));
 const Users = lazy(() => import('./pages/Users'));
@@ -70,6 +71,7 @@ export default function App() {
                 <Route path="/campaigns" element={<Campaigns />} />
                 <Route path="/campaigns/:id" element={<CampaignDetail />} />
                 <Route path="/social" element={<SocialStudio />} />
+                <Route path="/social/contents/:id" element={<ContentDetail />} />
                 <Route path="/social/brands/:id/analytics" element={<BrandAnalytics />} />
                 <Route path="/social/accounts/:id/analytics" element={<ChannelAnalytics />} />
                 <Route path="/social/accounts/:id/videos/:videoId/analytics" element={<VideoAnalytics />} />

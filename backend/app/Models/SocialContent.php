@@ -14,6 +14,7 @@ class SocialContent extends Model
     public const PLATFORMS = ['youtube', 'instagram', 'facebook'];
     public const TYPES = ['video', 'short', 'reel', 'post', 'carousel'];
     public const STATUSES = ['idea', 'competitor_idea', 'draft', 'scheduled', 'published'];
+    public const PRODUCTION_STAGES = ['script', 'voiceover', 'video', 'thumbnail', 'ready', 'hold', 'dropped'];
     public const MIN_SLIDES = 2;
     public const MAX_SLIDES = 20;
     public const TRIAL_STRATEGIES = ['SS_PERFORMANCE', 'MANUAL'];
@@ -44,6 +45,7 @@ class SocialContent extends Model
         'content_type',
         'title',
         'description',
+        'notes',
         'first_comment',
         'pin_first_comment',
         'contains_ai_content',
@@ -75,6 +77,7 @@ class SocialContent extends Model
         'first_comment_error',
         'target_keyword',
         'status',
+        'production_stage',
         'scheduled_at',
         'published_at',
         'seo_score',

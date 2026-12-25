@@ -27,6 +27,7 @@ class StoreSocialContentRequest extends FormRequest
             'content_type' => ['required', Rule::in(SocialContent::TYPES)],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
+            'notes' => ['nullable', 'string', 'max:5000'],
             'first_comment' => ['nullable', 'string', 'max:2000'],
             'pin_first_comment' => ['sometimes', 'boolean'],
             'contains_ai_content' => ['sometimes', 'boolean'],
@@ -50,6 +51,7 @@ class StoreSocialContentRequest extends FormRequest
             'drive_media_ids.*' => ['string', 'max:255'],
             'target_keyword' => ['nullable', 'string', 'max:120'],
             'status' => ['nullable', Rule::in(SocialContent::STATUSES)],
+            'production_stage' => ['sometimes', 'nullable', Rule::in(SocialContent::PRODUCTION_STAGES)],
             'scheduled_at' => ['nullable', 'date'],
         ];
     }

@@ -17,6 +17,7 @@ use App\Models\Workspace;
 use App\Services\ActivityLogService;
 use App\Services\GoogleDriveService;
 use App\Services\PrePublishCheckService;
+use App\Services\ProductionStageService;
 use App\Services\SocialGrowthService;
 use App\Services\SocialPublishService;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +37,7 @@ class SocialContentController extends Controller implements HasMiddleware
         protected GoogleDriveService $drive,
         protected SocialPublishService $publisher,
         protected ActivityLogService $audit,
+        protected ProductionStageService $stageService,
     ) {
     }
 
@@ -57,38 +59,19 @@ class SocialContentController extends Controller implements HasMiddleware
         if ($status = $request->query('status')) {
             $query->where('status', $status);
         }
+        if ($stage = $request->query('production_stage')) {
+            $query->where('production_stage', $stage);
+        }
 
         $items = $query->latest()->get();
+        $stageInfo = $this->stageService->inspectMany($items);
         $thumbIds = $items->pluck('drive_thumbnail_file_id')
             ->concat($items->pluck('drive_media')->filter()->flatten(1)->pluck('id'))->filter()->unique()->values()->all();
         $thumbFiles = ! empty($thumbIds)
             ? GoogleDriveFile::query()->whereIn('drive_file_id', $thumbIds)->get()->keyBy('drive_file_id')
             : collect();
 
-        $data = $items->map(function (SocialContent $item) use ($thumbFiles) {
-            $arr = $item->toArray();
-            $arr['drive_media'] = array_map(
-                fn ($slide) => $slide + ['thumbnail_url' => $thumbFiles->get($slide['id'])?->thumbnail_url],
-                $item->drive_media ?? []
-            );
-            if ($item->drive_thumbnail_file_id) {
-                $file = $thumbFiles->get($item->drive_thumbnail_file_id);
-                $arr['drive_thumbnail_meta'] = [
-                    'file_id' => $item->drive_thumbnail_file_id,
-                    'name' => $file?->name ?? 'Attached Drive Thumbnail',
-                    'mime_type' => $file?->mime_type,
-                    'size' => $file?->size,
-                    'thumbnail_url' => $file?->thumbnail_url ?: URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(60), [
-                        'workspaceId' => $item->workspace_id,
-                        'fileId' => $item->drive_thumbnail_file_id,
-                    ]),
-                    'web_view_url' => $file?->web_view_url,
-                ];
-            } else {
-                $arr['drive_thumbnail_meta'] = null;
-            }
-            return $arr;
-        });
+        $data = $items->map(fn (SocialContent $item) => $this->enrichContent($item, $thumbFiles, $stageInfo));
 
         return response()->json([
             'data' => $data,
@@ -103,21 +86,84 @@ class SocialContentController extends Controller implements HasMiddleware
             $data['scheduled_at'] = Workspace::parseInTimezone($data['scheduled_at'], $tz);
         }
         $data = $this->withCarouselSlides($data, $data['platform']);
+
+        $draftModel = new SocialContent($data);
+        $inspection = $this->stageService->inspect($draftModel);
+        $explicitStage = array_key_exists('production_stage', $data) && $data['production_stage'] !== null;
+        $data['production_stage'] = $this->stageService->resolveAutoStage(
+            $data['production_stage'] ?? 'script',
+            $inspection['assets'],
+            $explicitStage
+        );
+
+        if (($data['status'] ?? 'draft') === 'scheduled' && $data['production_stage'] !== 'ready') {
+            return response()->json([
+                'message' => "Only items in the 'ready' production stage can be scheduled (current stage: {$data['production_stage']}).",
+            ], 422);
+        }
+
         $scored = $this->growth->scoreContent($data);
 
         $content = SocialContent::create(array_merge($data, $scored));
         $this->audit->log('social_content_created', $content, "Created {$content->platform} content: {$content->title}");
 
+        $arr = $content->load('account:id,platform,account_name,handle')->toArray();
+        $arr['suggested_production_stage'] = $inspection['suggested_stage'];
+        $arr['production_assets'] = $inspection['assets'];
+
         return response()->json([
-            'data' => $content->load('account:id,platform,account_name,handle'),
+            'data' => $arr,
         ], 201);
     }
 
     public function show(SocialContent $socialContent): JsonResponse
     {
+        $socialContent->load('account:id,platform,account_name,handle');
+        $items = collect([$socialContent]);
+        $stageInfo = $this->stageService->inspectMany($items);
+        $thumbIds = collect([$socialContent->drive_thumbnail_file_id])
+            ->concat(collect($socialContent->drive_media ?? [])->pluck('id'))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $thumbFiles = ! empty($thumbIds)
+            ? GoogleDriveFile::query()->whereIn('drive_file_id', $thumbIds)->get()->keyBy('drive_file_id')
+            : collect();
+
         return response()->json([
-            'data' => $socialContent->load('account:id,platform,account_name,handle'),
+            'data' => $this->enrichContent($socialContent, $thumbFiles, $stageInfo),
         ]);
+    }
+
+    protected function enrichContent(SocialContent $item, \Illuminate\Support\Collection $thumbFiles, array $stageInfo): array
+    {
+        $arr = $item->toArray();
+        $info = $stageInfo[$item->id] ?? null;
+        $arr['suggested_production_stage'] = $info['suggested_stage'] ?? $item->production_stage;
+        $arr['production_assets'] = $info['assets'] ?? null;
+        $arr['drive_media'] = array_map(
+            fn ($slide) => $slide + ['thumbnail_url' => $thumbFiles->get($slide['id'])?->thumbnail_url],
+            $item->drive_media ?? []
+        );
+        if ($item->drive_thumbnail_file_id) {
+            $file = $thumbFiles->get($item->drive_thumbnail_file_id);
+            $arr['drive_thumbnail_meta'] = [
+                'file_id' => $item->drive_thumbnail_file_id,
+                'name' => $file?->name ?? 'Attached Drive Thumbnail',
+                'mime_type' => $file?->mime_type,
+                'size' => $file?->size,
+                'thumbnail_url' => $file?->thumbnail_url ?: URL::temporarySignedRoute('social.drive.temp-media', now()->addMinutes(60), [
+                    'workspaceId' => $item->workspace_id,
+                    'fileId' => $item->drive_thumbnail_file_id,
+                ]),
+                'web_view_url' => $file?->web_view_url,
+            ];
+        } else {
+            $arr['drive_thumbnail_meta'] = null;
+        }
+
+        return $arr;
     }
 
     public function update(UpdateSocialContentRequest $request, SocialContent $socialContent): JsonResponse
@@ -133,13 +179,35 @@ class SocialContentController extends Controller implements HasMiddleware
         }
         $data = $this->withCarouselSlides($data, $data['platform'] ?? $socialContent->platform);
         $merged = array_merge($socialContent->toArray(), $data);
+
+        $tempModel = new SocialContent($merged);
+        $inspection = $this->stageService->inspect($tempModel);
+        $explicitStage = array_key_exists('production_stage', $data) && $data['production_stage'] !== null;
+        $data['production_stage'] = $this->stageService->resolveAutoStage(
+            $data['production_stage'] ?? $socialContent->production_stage,
+            $inspection['assets'],
+            $explicitStage
+        );
+
+        $nextStatus = $data['status'] ?? $socialContent->status;
+        if ($nextStatus === 'scheduled' && $data['production_stage'] !== 'ready') {
+            return response()->json([
+                'message' => "Only items in the 'ready' production stage can be scheduled (current stage: {$data['production_stage']}).",
+            ], 422);
+        }
+
+        $merged = array_merge($socialContent->toArray(), $data);
         $scored = $this->growth->scoreContent($merged);
 
         $socialContent->update(array_merge($data, $scored));
         $this->audit->log('social_content_updated', $socialContent, "Updated {$socialContent->platform} content: {$socialContent->title}");
 
+        $arr = $socialContent->fresh()->load('account:id,platform,account_name,handle')->toArray();
+        $arr['suggested_production_stage'] = $inspection['suggested_stage'];
+        $arr['production_assets'] = $inspection['assets'];
+
         return response()->json([
-            'data' => $socialContent->fresh()->load('account:id,platform,account_name,handle'),
+            'data' => $arr,
         ]);
     }
 
@@ -257,6 +325,7 @@ class SocialContentController extends Controller implements HasMiddleware
             'content_type' => $socialContent->content_type,
             'title' => $copyTitle,
             'description' => $socialContent->description,
+            'notes' => $socialContent->notes,
             'first_comment' => $socialContent->first_comment,
             'pin_first_comment' => $socialContent->pin_first_comment,
             'contains_ai_content' => $socialContent->contains_ai_content,
@@ -277,6 +346,7 @@ class SocialContentController extends Controller implements HasMiddleware
             'drive_media' => $socialContent->drive_media,
             'target_keyword' => $socialContent->target_keyword,
             'status' => 'draft',
+            'production_stage' => $socialContent->production_stage ?: 'script',
             'scheduled_at' => null,
             'published_at' => null,
             'youtube_video_id' => null,
@@ -330,6 +400,24 @@ class SocialContentController extends Controller implements HasMiddleware
         }
 
         return $data;
+    }
+
+    public function detectProductionStage(SocialContent $socialContent): JsonResponse
+    {
+        Gate::authorize('update', $socialContent);
+
+        $inspection = $this->stageService->inspect($socialContent);
+        $resolved = $this->stageService->resolveAutoStage($socialContent->production_stage, $inspection['assets'], false);
+
+        if ($resolved !== $socialContent->production_stage) {
+            $socialContent->forceFill(['production_stage' => $resolved])->save();
+        }
+
+        $arr = $socialContent->fresh()->load('account:id,platform,account_name,handle')->toArray();
+        $arr['suggested_production_stage'] = $inspection['suggested_stage'];
+        $arr['production_assets'] = $inspection['assets'];
+
+        return response()->json(['data' => $arr]);
     }
 
     protected function mapContentTypeForPlatform(string $type, string $platform): string

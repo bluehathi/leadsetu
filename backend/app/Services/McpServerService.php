@@ -28,6 +28,7 @@ class McpServerService
         protected VideoRetentionService $retentionService,
         protected CompetitorSyncService $competitorSync,
         protected McpGrowthToolsService $growthTools,
+        protected ProductionStageService $stageService,
     ) {
     }
 
@@ -178,6 +179,7 @@ class McpServerService
                         'brand_id' => ['type' => 'integer', 'description' => 'Filter by SocialBrand ID from list_social_brands'],
                         'platform' => ['type' => 'string', 'description' => 'Filter by platform: youtube, instagram, facebook'],
                         'status' => ['type' => 'string', 'description' => 'Filter by stage: idea, competitor_idea, draft, scheduled, published'],
+                        'production_stage' => ['type' => 'string', 'description' => 'Filter by production stage: script, voiceover, video, thumbnail, ready, hold, dropped'],
                         'search' => ['type' => 'string', 'description' => 'Search by title or target keyword'],
                         'page' => ['type' => 'integer', 'description' => 'Page number (1-indexed, default 1)'],
                         'limit' => ['type' => 'integer', 'description' => 'Max rows per page (1-100, default 25)'],
@@ -251,6 +253,7 @@ class McpServerService
                             'target_keyword' => ['type' => 'string', 'description' => 'Primary SEO target keyword'],
                             'hook' => ['type' => 'string', 'description' => 'Opening hook (first 3-15 sec)'],
                             'description' => ['type' => 'string', 'description' => 'Video description or caption'],
+                            'notes' => ['type' => 'string', 'description' => 'Internal production notes (e.g. "Part 2 waits for Part 1")'],
                             'first_comment' => ['type' => 'string', 'description' => 'Optional first comment to post automatically on publish'],
                             'pin_first_comment' => ['type' => 'boolean', 'description' => 'Whether to mark the first comment as pinned (default true)'],
                             'contains_ai_content' => ['type' => 'boolean', 'description' => 'Mark true if content is AI-generated/altered (applies YouTube Altered Content & Instagram AI Info label)'],
@@ -258,7 +261,8 @@ class McpServerService
                             'trial_graduation_strategy' => ['type' => 'string', 'description' => 'Trial Reel graduation strategy: SS_PERFORMANCE (auto-graduate on performance, default) or MANUAL'],
                             'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'List of tags'],
                             'hashtags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'List of hashtags'],
-                            'status' => ['type' => 'string', 'description' => 'idea, competitor_idea, draft, or scheduled (default: draft)'],
+                            'status' => ['type' => 'string', 'description' => 'idea, competitor_idea, draft, or scheduled (default: draft). Only ready items can be scheduled.'],
+                            'production_stage' => ['type' => 'string', 'description' => 'Production stage: script, voiceover, video, thumbnail, ready, hold, dropped (auto-detected from Drive if omitted)'],
                             'scheduled_at' => ['type' => 'string', 'description' => 'Optional schedule datetime in workspace timezone (e.g. 2026-11-28 19:00:00 or ISO 8601 with offset)'],
                             'drive_folder_id' => ['type' => 'string', 'description' => 'Optional Google Drive folder ID to link with this content'],
                             'drive_file_id' => ['type' => 'string', 'description' => 'Optional Google Drive video file ID from list_drive_files'],
@@ -280,6 +284,7 @@ class McpServerService
                             'target_keyword' => ['type' => 'string'],
                             'hook' => ['type' => 'string'],
                             'description' => ['type' => 'string'],
+                            'notes' => ['type' => 'string', 'description' => 'Internal production notes'],
                             'is_trial_reel' => ['type' => 'boolean'],
                             'trial_graduation_strategy' => ['type' => 'string', 'description' => 'SS_PERFORMANCE or MANUAL'],
                             'first_comment' => ['type' => 'string'],
@@ -287,7 +292,8 @@ class McpServerService
                             'contains_ai_content' => ['type' => 'boolean', 'description' => 'Mark true if content is AI-generated/altered'],
                             'tags' => ['type' => 'array', 'items' => ['type' => 'string']],
                             'hashtags' => ['type' => 'array', 'items' => ['type' => 'string']],
-                            'status' => ['type' => 'string', 'description' => 'idea, draft, scheduled, or published'],
+                            'status' => ['type' => 'string', 'description' => 'idea, draft, scheduled, or published (only ready items can be scheduled)'],
+                            'production_stage' => ['type' => 'string', 'description' => 'script, voiceover, video, thumbnail, ready, hold, dropped'],
                             'scheduled_at' => ['type' => 'string', 'description' => 'Schedule datetime in workspace timezone (e.g. 2026-11-28 19:00:00 or ISO 8601 with offset)'],
                             'youtube_video_id' => ['type' => 'string', 'description' => 'Optional live YouTube video ID to link with this planner item'],
                             'instagram_media_id' => ['type' => 'string', 'description' => 'Optional live Instagram media ID to link with this planner item'],
@@ -333,6 +339,7 @@ class McpServerService
                             'name' => ['type' => 'string', 'description' => 'Brand name (e.g. Krishna Motivation)'],
                             'niche' => ['type' => 'string', 'description' => 'Optional brand niche'],
                             'description' => ['type' => 'string'],
+                            'notes' => ['type' => 'string', 'description' => 'Internal production notes'],
                             'is_trial_reel' => ['type' => 'boolean'],
                             'trial_graduation_strategy' => ['type' => 'string', 'description' => 'SS_PERFORMANCE or MANUAL'],
                             'made_for_kids' => ['type' => 'boolean', 'description' => 'YouTube COPPA setting for this brand (defaults to false)'],
@@ -654,6 +661,9 @@ class McpServerService
         if (! empty($args['status'])) {
             $q->where('status', $args['status']);
         }
+        if (! empty($args['production_stage'])) {
+            $q->where('production_stage', $args['production_stage']);
+        }
         if (! empty($args['search'])) {
             $s = $args['search'];
             $q->where(fn ($sub) => $sub->where('name', 'like', "%{$s}%")->orWhere('email', 'like', "%{$s}%")->orWhere('company', 'like', "%{$s}%"));
@@ -690,6 +700,9 @@ class McpServerService
         $q = Invoice::query();
         if (! empty($args['status'])) {
             $q->where('status', $args['status']);
+        }
+        if (! empty($args['production_stage'])) {
+            $q->where('production_stage', $args['production_stage']);
         }
 
         return $q->latest()->limit($limit)->get()->toArray();
@@ -902,6 +915,9 @@ class McpServerService
         if (! empty($args['status'])) {
             $q->where('status', $args['status']);
         }
+        if (! empty($args['production_stage'])) {
+            $q->where('production_stage', $args['production_stage']);
+        }
         if (! empty($args['search'])) {
             $term = trim((string) $args['search']);
             $q->where(function ($sub) use ($term) {
@@ -914,17 +930,23 @@ class McpServerService
         $page = max(1, (int) ($args['page'] ?? 1));
         $total = (clone $q)->count();
         $totalPages = max(1, (int) ceil($total / $limit));
-        $items = $q->latest()
+        $models = $q->latest()
             ->offset(($page - 1) * $limit)
             ->limit($limit)
             ->get([
-                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'drive_media', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
-            ])
-            ->map(function (SocialContent $item) use ($tz) {
+                'id', 'social_account_id', 'platform', 'content_type', 'title', 'target_keyword', 'hook', 'notes', 'first_comment', 'pin_first_comment', 'first_comment_id', 'contains_ai_content', 'is_trial_reel', 'trial_graduation_strategy', 'status', 'production_stage', 'seo_score', 'scheduled_at', 'published_at', 'drive_folder_id', 'drive_folder_name', 'drive_file_name', 'drive_thumbnail_file_id', 'drive_media', 'thumbnail_status', 'thumbnail_error', 'thumbnail_synced_at', 'pre_publish_issues', 'pre_publish_checked_at', 'youtube_video_id', 'instagram_media_id', 'published_url', 'publish_state', 'publish_error', 'publish_last_error', 'publish_attempts', 'next_publish_attempt_at', 'first_comment_error',
+            ]);
+
+        $stageInfo = $this->stageService->inspectMany($models);
+
+        $items = $models
+            ->map(function (SocialContent $item) use ($tz, $stageInfo) {
                 $arr = $item->toArray();
                 $arr['scheduled_at_local'] = $item->scheduled_at
                     ? $item->scheduled_at->copy()->timezone($tz)->format('Y-m-d h:i A T')
                     : null;
+                $info = $stageInfo[$item->id] ?? null;
+                $arr['suggested_production_stage'] = $info['suggested_stage'] ?? $item->production_stage;
                 return $arr;
             })
             ->toArray();
@@ -1028,6 +1050,7 @@ class McpServerService
             'target_keyword' => $args['target_keyword'] ?? null,
             'hook' => $args['hook'] ?? null,
             'description' => $args['description'] ?? null,
+            'notes' => $args['notes'] ?? null,
             'first_comment' => $args['first_comment'] ?? null,
             'pin_first_comment' => array_key_exists('pin_first_comment', $args) ? (bool) $args['pin_first_comment'] : true,
             'contains_ai_content' => (bool) ($args['contains_ai_content'] ?? false),
@@ -1038,10 +1061,21 @@ class McpServerService
             'tags' => is_array($args['tags'] ?? null) ? array_values($args['tags']) : [],
             'hashtags' => is_array($args['hashtags'] ?? null) ? array_values($args['hashtags']) : [],
             'status' => $status,
+            'production_stage' => isset($args['production_stage']) && in_array($args['production_stage'], SocialContent::PRODUCTION_STAGES, true)
+                ? $args['production_stage']
+                : 'script',
             'scheduled_at' => Workspace::parseInTimezone($args['scheduled_at'] ?? null, $this->workspaceTimezone()),
         ];
 
         $data = array_merge($data, $this->resolveDriveAttachments($args), $this->resolveSlides($args, $account->platform));
+        $inspection = $this->stageService->inspect(new SocialContent($data));
+        $explicitStage = isset($args['production_stage']) && in_array($args['production_stage'], SocialContent::PRODUCTION_STAGES, true);
+        $data['production_stage'] = $this->stageService->resolveAutoStage($data['production_stage'], $inspection['assets'], $explicitStage);
+
+        if ($data['status'] === 'scheduled' && $data['production_stage'] !== 'ready') {
+            throw new InvalidArgumentException("Only items in the 'ready' production stage can be scheduled (current stage: {$data['production_stage']}).");
+        }
+
         $scored = $this->growthService->scoreContent($data);
 
         $content = SocialContent::create(array_merge($data, $scored));
@@ -1073,7 +1107,7 @@ class McpServerService
         }
 
         $updates = [];
-        foreach (['title', 'target_keyword', 'hook', 'description', 'first_comment', 'youtube_video_id', 'instagram_media_id', 'published_url'] as $field) {
+        foreach (['title', 'target_keyword', 'hook', 'description', 'notes', 'first_comment', 'youtube_video_id', 'instagram_media_id', 'published_url'] as $field) {
             if (array_key_exists($field, $args)) {
                 $updates[$field] = $args[$field];
             }
@@ -1099,6 +1133,14 @@ class McpServerService
         if (isset($args['status']) && in_array($args['status'], SocialContent::STATUSES, true)) {
             $updates['status'] = $args['status'];
         }
+        $explicitStage = false;
+        if (isset($args['production_stage'])) {
+            if (! in_array($args['production_stage'], SocialContent::PRODUCTION_STAGES, true)) {
+                throw new InvalidArgumentException('production_stage must be one of: ' . implode(', ', SocialContent::PRODUCTION_STAGES));
+            }
+            $updates['production_stage'] = $args['production_stage'];
+            $explicitStage = true;
+        }
         if (isset($args['tags']) && is_array($args['tags'])) {
             $updates['tags'] = array_values($args['tags']);
         }
@@ -1116,6 +1158,19 @@ class McpServerService
         }
 
         $updates = array_merge($updates, $this->resolveDriveAttachments($args), $this->resolveSlides($args, $content->platform));
+        $merged = array_merge($content->toArray(), $updates);
+        $inspection = $this->stageService->inspect(new SocialContent($merged));
+        $updates['production_stage'] = $this->stageService->resolveAutoStage(
+            $updates['production_stage'] ?? $content->production_stage,
+            $inspection['assets'],
+            $explicitStage
+        );
+
+        $nextStatus = $updates['status'] ?? $content->status;
+        if ($nextStatus === 'scheduled' && $updates['production_stage'] !== 'ready') {
+            throw new InvalidArgumentException("Only items in the 'ready' production stage can be scheduled (current stage: {$updates['production_stage']}).");
+        }
+
         $merged = array_merge($content->toArray(), $updates);
         $scored = $this->growthService->scoreContent($merged);
 

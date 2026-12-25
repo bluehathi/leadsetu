@@ -43,12 +43,14 @@ export const socialApi = {
     deleteAccount: (id) => api.delete(`/social/accounts/${id}`),
 
     listContents: (params) => api.get('/social/contents', { params }).then((r) => r.data.data),
+    getContent: (id) => api.get(`/social/contents/${id}`).then((r) => r.data.data),
     createContent: (payload) => api.post('/social/contents', payload).then((r) => r.data.data),
     updateContent: (id, payload) => api.put(`/social/contents/${id}`, payload).then((r) => r.data.data),
     deleteContent: (id) => api.delete(`/social/contents/${id}`),
     shareContent: (id, payload) => api.post(`/social/contents/${id}/share`, payload).then((r) => r.data.data),
     updateFirstComment: (id, payload) => api.post(`/social/contents/${id}/first-comment`, payload).then((r) => r.data.data),
     prePublishCheck: (id) => api.post(`/social/contents/${id}/pre-publish-check`).then((r) => r.data.data),
+    detectProductionStage: (id) => api.post(`/social/contents/${id}/detect-stage`).then((r) => r.data.data),
 
     listKeywords: (params) => api.get('/social/keywords', { params }).then((r) => r.data.data),
     deleteKeyword: (id) => api.delete(`/social/keywords/${id}`),

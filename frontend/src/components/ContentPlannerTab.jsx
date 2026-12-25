@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { socialApi } from '../api/social';
 import ContentCalendarView from './ContentCalendarView';
+import ContentViewBody from './ContentViewBody';
 import CarouselSlides, { MAX_SLIDES } from './CarouselSlides';
 import DriveFilePickerModal from './DriveFilePickerModal';
 import PlatformPreviewCard from './PlatformPreviewCard';
@@ -15,6 +17,18 @@ const STAGES = [
     { id: 'scheduled', label: 'Scheduled' },
     { id: 'published', label: 'Published' },
 ];
+
+const PRODUCTION_STAGES = [
+    { id: 'script', label: '📝 Script', badge: 'bg-slate-100 text-slate-700' },
+    { id: 'voiceover', label: '🎙️ Voiceover', badge: 'bg-violet-100 text-violet-800' },
+    { id: 'video', label: '🎬 Video', badge: 'bg-blue-100 text-blue-800' },
+    { id: 'thumbnail', label: '🖼️ Thumbnail', badge: 'bg-amber-100 text-amber-800' },
+    { id: 'ready', label: '✅ Ready', badge: 'bg-green-100 text-green-800' },
+    { id: 'hold', label: '⏸️ Hold', badge: 'bg-yellow-100 text-yellow-800' },
+    { id: 'dropped', label: '🗑️ Dropped', badge: 'bg-red-100 text-red-700' },
+];
+
+const prodStageMeta = (stage) => PRODUCTION_STAGES.find((s) => s.id === stage) || PRODUCTION_STAGES[0];
 
 const scoreBadge = (score) => {
     if (score >= 80) return 'bg-green-100 text-green-800';
@@ -58,6 +72,7 @@ export default function ContentPlannerTab({
     onSaved,
 }) {
     const [stageFilter, setStageFilter] = useState(() => localStorage.getItem('leadsetu_planner_stage') || 'all');
+    const [prodStageFilter, setProdStageFilter] = useState(() => localStorage.getItem('leadsetu_planner_prod_stage') || 'all');
     const [failedOnly, setFailedOnly] = useState(() => localStorage.getItem('leadsetu_planner_failed') === '1');
     const [viewMode, setViewMode] = useState(() => localStorage.getItem('leadsetu_planner_view') || 'list');
     const [sortBy, setSortBy] = useState(() => localStorage.getItem('leadsetu_planner_sort') || 'newest');
@@ -72,6 +87,7 @@ export default function ContentPlannerTab({
     useEffect(() => {
         try {
             localStorage.setItem('leadsetu_planner_stage', stageFilter);
+            localStorage.setItem('leadsetu_planner_prod_stage', prodStageFilter);
             localStorage.setItem('leadsetu_planner_failed', failedOnly ? '1' : '0');
             localStorage.setItem('leadsetu_planner_view', viewMode);
             localStorage.setItem('leadsetu_planner_sort', sortBy);
@@ -80,8 +96,9 @@ export default function ContentPlannerTab({
         } catch {
             // ignore storage errors
         }
-    }, [stageFilter, failedOnly, viewMode, sortBy, pageSize, search]);
+    }, [stageFilter, prodStageFilter, failedOnly, viewMode, sortBy, pageSize, search]);
     const [editingId, setEditingId] = useState(null);
+    const [viewingId, setViewingId] = useState(null);
     const [trialOnly, setTrialOnly] = useState(false);
     const [publishPrivacy, setPublishPrivacy] = useState({});
     const [drivePickerMode, setDrivePickerMode] = useState(null);
@@ -369,6 +386,18 @@ export default function ContentPlannerTab({
         return counts;
     }, [brandScopedContents]);
 
+    const prodStageCounts = useMemo(() => {
+        const counts = { all: brandScopedContents.length };
+        PRODUCTION_STAGES.forEach((s) => {
+            counts[s.id] = 0;
+        });
+        brandScopedContents.forEach((c) => {
+            const st = c.production_stage || 'script';
+            if (counts[st] !== undefined) counts[st]++;
+        });
+        return counts;
+    }, [brandScopedContents]);
+
     const failedCount = useMemo(() => brandScopedContents.filter((c) => Boolean(c.publish_error)).length, [brandScopedContents]);
     const trialCount = useMemo(() => brandScopedContents.filter((c) => c.platform === 'instagram' && c.is_trial_reel).length, [brandScopedContents]);
     const trialComparison = useMemo(() => {
@@ -393,6 +422,7 @@ export default function ContentPlannerTab({
         const q = search.trim().toLowerCase();
         const list = brandScopedContents.filter((item) => {
             if (stageFilter !== 'all' && item.status !== stageFilter) return false;
+            if (prodStageFilter !== 'all' && (item.production_stage || 'script') !== prodStageFilter) return false;
             if (failedOnly && !item.publish_error) return false;
             if (trialOnly && !(item.platform === 'instagram' && item.is_trial_reel)) return false;
             if (q && !item.title.toLowerCase().includes(q) && !(item.target_keyword || '').toLowerCase().includes(q)) {
@@ -415,11 +445,11 @@ export default function ContentPlannerTab({
             }
             return (b.id || 0) - (a.id || 0);
         });
-    }, [brandScopedContents, stageFilter, failedOnly, trialOnly, search, sortBy]);
+    }, [brandScopedContents, stageFilter, prodStageFilter, failedOnly, trialOnly, search, sortBy]);
 
     useEffect(() => {
         setPage(1);
-    }, [brandFilter, stageFilter, failedOnly, search, sortBy]);
+    }, [brandFilter, stageFilter, prodStageFilter, failedOnly, search, sortBy]);
 
     const totalPages = Math.max(1, Math.ceil(filteredContents.length / pageSize));
     const currentPage = Math.min(page, totalPages);
@@ -470,6 +500,10 @@ export default function ContentPlannerTab({
         () => (editingId ? contents.find((c) => c.id === editingId) : null),
         [editingId, contents]
     );
+    const viewingItem = useMemo(
+        () => (viewingId ? contents.find((c) => c.id === viewingId) : null),
+        [viewingId, contents]
+    );
     const isPublishedIgLocked = Boolean(
         editingId && editingItem?.platform === 'instagram' && editingItem?.status === 'published'
     );
@@ -493,6 +527,7 @@ export default function ContentPlannerTab({
             target_keyword: contentForm.target_keyword || null,
             hook: contentForm.hook || null,
             description: contentForm.description || null,
+            notes: contentForm.notes || null,
             first_comment: contentForm.first_comment || null,
             pin_first_comment: contentForm.pin_first_comment ?? true,
             contains_ai_content: Boolean(contentForm.contains_ai_content),
@@ -501,6 +536,7 @@ export default function ContentPlannerTab({
             tags: splitList(contentForm.tagsText),
             hashtags: splitList(contentForm.hashtagsText),
             status: contentForm.status,
+            production_stage: contentForm.production_stage || 'script',
             scheduled_at: localInputToUtcIso(contentForm.scheduled_at),
             drive_folder_id: contentForm.drive_folder_id || null,
             drive_folder_name: contentForm.drive_folder_name || null,
@@ -517,6 +553,11 @@ export default function ContentPlannerTab({
                 : {}),
             ...(contentForm.drive_thumbnail_file_id || editingId ? { drive_thumbnail_file_id: contentForm.drive_thumbnail_file_id || null } : {}),
         };
+
+        if (contentForm.status === 'scheduled' && (contentForm.production_stage || 'script') !== 'ready') {
+            setErrorMsg('Only items in the "Ready" production stage can be scheduled.');
+            return;
+        }
 
         if (editingId) {
             if (isPublishedIgLocked) {
@@ -542,6 +583,7 @@ export default function ContentPlannerTab({
             target_keyword: item.target_keyword || '',
             hook: item.hook || '',
             description: item.description || '',
+            notes: item.notes || '',
             first_comment: item.first_comment || '',
             pin_first_comment: item.pin_first_comment ?? true,
             contains_ai_content: Boolean(item.contains_ai_content),
@@ -550,6 +592,8 @@ export default function ContentPlannerTab({
             tagsText: Array.isArray(item.tags) ? item.tags.join(', ') : '',
             hashtagsText: Array.isArray(item.hashtags) ? item.hashtags.join(' ') : '',
             status: item.status || 'draft',
+            production_stage: item.production_stage || 'script',
+            suggested_production_stage: item.suggested_production_stage || null,
             scheduled_at: toLocalInputValue(item.scheduled_at),
             drive_folder_id: item.drive_folder_id || null,
             drive_folder_name: item.drive_folder_name || null,
@@ -818,7 +862,7 @@ export default function ContentPlannerTab({
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="mb-1 block text-xs font-medium text-gray-700">Stage</label>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Stage (Post)</label>
                                             <select
                                                 value={contentForm.status}
                                                 onChange={(e) => setContentForm({ ...contentForm, status: e.target.value })}
@@ -827,9 +871,56 @@ export default function ContentPlannerTab({
                                                 <option value="idea">Idea</option>
                                                 <option value="competitor_idea">Competitor Idea</option>
                                                 <option value="draft">Draft</option>
-                                                <option value="scheduled">Scheduled</option>
+                                                <option
+                                                    value="scheduled"
+                                                    disabled={(contentForm.production_stage || 'script') !== 'ready'}
+                                                >
+                                                    Scheduled {(contentForm.production_stage || 'script') !== 'ready' ? '(Requires Ready)' : ''}
+                                                </option>
                                                 <option value="published">Published</option>
                                             </select>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Production Stage (Video)</label>
+                                            <select
+                                                value={contentForm.production_stage || 'script'}
+                                                onChange={(e) => setContentForm({ ...contentForm, production_stage: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            >
+                                                {PRODUCTION_STAGES.map((ps) => (
+                                                    <option key={ps.id} value={ps.id}>
+                                                        {ps.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {contentForm.suggested_production_stage &&
+                                                contentForm.suggested_production_stage !== (contentForm.production_stage || 'script') && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setContentForm({
+                                                                ...contentForm,
+                                                                production_stage: contentForm.suggested_production_stage,
+                                                            })
+                                                        }
+                                                        className="mt-1 text-[11px] font-medium text-indigo-600 hover:underline"
+                                                    >
+                                                        Drive suggests: {prodStageMeta(contentForm.suggested_production_stage).label} (Apply)
+                                                    </button>
+                                                )}
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="mb-1 block text-xs font-medium text-gray-700">Notes (Internal)</label>
+                                            <textarea
+                                                rows={3}
+                                                placeholder="e.g. Part 2 waits for Part 1"
+                                                value={contentForm.notes || ''}
+                                                onChange={(e) => setContentForm({ ...contentForm, notes: e.target.value })}
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+                                            />
                                         </div>
                                     </div>
 
@@ -1308,6 +1399,32 @@ export default function ContentPlannerTab({
                                 </span>
                             </div>
                         )}
+                        <div className="w-full flex flex-wrap items-center gap-1 pt-1 border-t border-gray-100">
+                            <span className="mr-1 text-[11px] font-semibold text-gray-400">Video Stage:</span>
+                            <button
+                                type="button"
+                                onClick={() => setProdStageFilter('all')}
+                                className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
+                                    prodStageFilter === 'all' ? 'bg-gray-800 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                }`}
+                            >
+                                All ({prodStageCounts.all})
+                            </button>
+                            {PRODUCTION_STAGES.map((ps) => (
+                                <button
+                                    key={ps.id}
+                                    type="button"
+                                    onClick={() => setProdStageFilter(ps.id)}
+                                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
+                                        prodStageFilter === ps.id
+                                            ? 'bg-indigo-600 text-white shadow-sm'
+                                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                    }`}
+                                >
+                                    {ps.label} ({prodStageCounts[ps.id] ?? 0})
+                                </button>
+                            ))}
+                        </div>
                         <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">
                             <button
                                 type="button"
@@ -1335,7 +1452,7 @@ export default function ContentPlannerTab({
                         canManage={canManage}
                         isRetrying={publishMut.isPending}
                         onSelectItem={(item) => {
-                            if (canManage) startEdit(item);
+                            setViewingId(item.id);
                         }}
                         onRetryItem={(item) =>
                             publishMut.mutate({
@@ -1368,6 +1485,22 @@ export default function ContentPlannerTab({
                                             <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${platformBadge(item.platform)}`}>
                                                 {item.platform} · {item.content_type}
                                             </span>
+                                            <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${prodStageMeta(item.production_stage || 'script').badge}`}>
+                                                {prodStageMeta(item.production_stage || 'script').label}
+                                            </span>
+                                            {canManage &&
+                                                (item.production_stage || 'script') === 'script' &&
+                                                item.suggested_production_stage === 'voiceover' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            updateMut.mutate({ id: item.id, payload: { production_stage: 'voiceover' } })
+                                                        }
+                                                        className="rounded border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
+                                                    >
+                                                        Approve Script → Voiceover
+                                                    </button>
+                                                )}
                                             {item.contains_ai_content && (
                                                 <span className="rounded bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-700">
                                                     🤖 AI Label
@@ -1407,7 +1540,15 @@ export default function ContentPlannerTab({
                                             )}
                                         </div>
 
-                                        <h3 className="mt-1.5 text-base font-semibold text-gray-900">{item.title}</h3>
+                                        <h3 className="mt-1.5 text-base font-semibold text-gray-900">
+                                            <button
+                                                type="button"
+                                                onClick={() => setViewingId(item.id)}
+                                                className="text-left hover:text-indigo-700 hover:underline"
+                                            >
+                                                {item.title}
+                                            </button>
+                                        </h3>
                                         {item.target_keyword && (
                                             <p className="mt-0.5 text-xs text-gray-500">Keyword: {item.target_keyword}</p>
                                         )}
@@ -1421,6 +1562,11 @@ export default function ContentPlannerTab({
                                                         Open ↗
                                                     </a>
                                                 )}
+                                            </div>
+                                        )}
+                                        {item.notes && (
+                                            <div className="mt-1.5 whitespace-pre-line rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700">
+                                                📌 <span className="font-medium">Notes:</span> {item.notes}
                                             </div>
                                         )}
                                         {item.drive_folder_id && (
@@ -1637,6 +1783,13 @@ export default function ContentPlannerTab({
                                             className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${scoreBadge(item.seo_score)}`}
                                         >
                                             SEO {item.seo_score}/100 {expandedSeoId === item.id ? '▴' : '▾'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setViewingId(item.id)}
+                                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                        >
+                                            View
                                         </button>
                                         {canManage && item.drive_file_id && item.platform === 'youtube' && !item.youtube_video_id && canPublish(item) && (
                                             <div className="flex items-center gap-1">
@@ -2064,6 +2217,72 @@ export default function ContentPlannerTab({
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {viewingItem && (
+                <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
+                    <div
+                        className="absolute inset-0"
+                        onClick={() => setViewingId(null)}
+                    />
+                    <div className="relative flex h-full w-full max-w-2xl flex-col bg-gray-50 shadow-2xl">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-5 py-3.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <h2 className="truncate text-base font-semibold text-gray-900">
+                                    View Planned Content
+                                </h2>
+                                <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-xs font-semibold text-gray-600">
+                                    #{viewingItem.id}
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Link
+                                    to={`/social/contents/${viewingItem.id}`}
+                                    onClick={() => setViewingId(null)}
+                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                                >
+                                    Open Full View ↗
+                                </Link>
+                                {canManage && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const itemToEdit = viewingItem;
+                                            setViewingId(null);
+                                            startEdit(itemToEdit);
+                                        }}
+                                        className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                    >
+                                        Edit
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setViewingId(null)}
+                                    aria-label="Close view drawer"
+                                    className="rounded-lg px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-5">
+                            <ContentViewBody
+                                item={viewingItem}
+                                workspaceTz={workspaceTz}
+                                canManage={canManage}
+                                onApproveScript={() =>
+                                    updateMut.mutate({
+                                        id: viewingItem.id,
+                                        payload: { production_stage: 'voiceover' },
+                                    })
+                                }
+                                approvingScript={updateMut.isPending}
+                            />
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
