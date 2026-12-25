@@ -95,6 +95,37 @@ class ReelWatchTest extends TestCase
         $this->assertSame(22083, $data['summary']['ig_reels_avg_watch_time_ms']);
     }
 
+    public function test_hourly_job_fills_missing_lengths_and_keeps_other_numbers(): void
+    {
+        $this->watch('r1', 20, 22083, null);
+        $this->watch('r2', 20, 20000, 40);
+        VideoRetention::withoutGlobalScopes()->update(['fetched_at' => now()->subHour()->startOfSecond()]);
+        $before = VideoRetention::withoutGlobalScopes()->where('video_id', 'r1')->first();
+        $this->fakeInstagram($this->mp4(500_000, 44_166));
+
+        $this->assertSame(1, app(VideoRetentionService::class)->fillMissingReelLengths());
+        $after = $before->fresh();
+        $this->assertSame(44, $after->duration_seconds);
+        $this->assertEqualsWithDelta(0.5019, $after->watch_ratio, 0.0001);
+        $this->assertSame(22083, $after->avg_watch_time_ms);
+        $this->assertEquals($before->fetched_at, $after->fetched_at, 'The 48-hour and 7-day readings must still run.');
+        $this->assertCount(0, Http::recorded(fn ($r) => str_contains($r->url(), '/insights') || str_contains($r->url(), '/r2')));
+    }
+
+    public function test_reel_that_cannot_be_measured_is_retried_only_daily(): void
+    {
+        $this->watch('r1', 20, 20000, null);
+        $this->account->forceFill(['analytics_cache' => null])->save();
+        $this->fakeInstagram('', ['media_type' => 'VIDEO']);
+        foreach ([1, 1, 2] as $run => $requests) {
+            if ($run === 2) {
+                $this->travel(25)->hours();
+            }
+            $this->artisan('social:sync-retention')->assertSuccessful();
+            $this->assertCount($requests, Http::recorded());
+        }
+    }
+
     public function test_broken_video_file_is_ignored(): void
     {
         $this->fakeInstagram(str_repeat("\0", 200));

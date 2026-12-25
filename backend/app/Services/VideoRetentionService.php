@@ -7,6 +7,7 @@ use App\Models\SocialVideoAnalytic;
 use App\Models\VideoRetention;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -270,6 +271,41 @@ class VideoRetentionService
         $duration = (int) ($cached?->payload['video']['duration_seconds'] ?? 0);
 
         return $duration > 0 ? $duration : $this->measureInstagramDuration($account, $mediaId);
+    }
+
+    /**
+     * Measure Reels whose watch time was saved without a length, leaving their other numbers as they are.
+     * Some Reels can never be measured, so each one is tried at most once a day.
+     */
+    public function fillMissingReelLengths(int $limit = 100): int
+    {
+        $accounts = SocialAccount::withoutGlobalScopes()
+            ->where('platform', 'instagram')->where('status', 'connected')->whereNotNull('access_token')->get()->keyBy('id');
+        $rows = VideoRetention::withoutGlobalScopes()
+            ->whereIn('social_account_id', $accounts->keys())
+            ->whereNull('duration_seconds')
+            ->whereNotNull('avg_watch_time_ms')
+            ->latest('id')
+            ->lazy();
+
+        $filled = 0;
+        $tried = 0;
+        foreach ($rows as $row) {
+            if ($tried >= $limit) {
+                break;
+            }
+            if (! Cache::add("reel-length-tried:{$row->id}", true, now()->addDay())) {
+                continue;
+            }
+            $tried++;
+            $seconds = $this->resolveInstagramDurationSeconds($accounts[$row->social_account_id], $row->video_id, null);
+            if ($seconds) {
+                $row->update(['duration_seconds' => $seconds, 'watch_ratio' => round($row->avg_watch_time_ms / 1000 / $seconds, 4)]);
+                $filled++;
+            }
+        }
+
+        return $filled;
     }
 
     /** Instagram does not report a Reel's length, so read it from the start of the video file. */
